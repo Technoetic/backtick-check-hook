@@ -31,6 +31,33 @@ jobs:
           & "$env:ProgramFiles/Git/bin/bash.exe" --version
       - name: Run the isolated suite
         run: python -X utf8 -B tools/test_windows.py ${{ matrix.codepage }}
+  posix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BACKTICK_TIMING_SCALE: "3"
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.15"]
+    steps:
+      # actions/checkout v7.0.1 (Node 24)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # actions/setup-python v7.1.0 (Node 24)
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test shell adapters and installation in a private home
+        shell: bash
+        run: |
+          python --version
+          /bin/bash --version
+          HOME="$(mktemp -d "$RUNNER_TEMP/hook-home.XXXXXXXX")"
+          export HOME
+          export CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude"
+          python -I -X utf8 -B -m unittest discover -s tests -v
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 5

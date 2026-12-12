@@ -228,7 +228,8 @@ class InstalledClaudeTests(unittest.TestCase):
         shim = self.h.root / "한글 $bin [%]" / ("python.exe" if os.name == "nt" else "python3")
         shim.parent.mkdir()
         shim.write_text("#!/bin/sh\necho python >> python-trace\n"
-                        'case "$*" in *--self-test*) exit 10 ;; *--block-code=42*) exit 42 ;; esac\n',
+                        'case "$*" in *--self-test*) exit 10 ;; *--block-code=42*) exit 42 ;;\n'
+                        '*--claude*) IFS= read -r data; case "$data" in *"echo plain"*) exit 0 ;; *) exit 42 ;; esac ;; esac\n',
                         encoding="ascii", newline="\n")
         shim.chmod(0o755)
         # A POSIX sh can inherit an exported Bash version from its parent.
@@ -265,7 +266,9 @@ class InstalledClaudeTests(unittest.TestCase):
                             self.assertEqual(shell_trace.read_text().splitlines(), [marker])
                         if marker == "outer" and config is not native:
                             self.assertNotIn(b"/usr/bin/base64 -d", proc.stderr)
-                        self.assertEqual(python_trace.read_text().splitlines(), ["python"] * python_calls)
+                        # The installed launcher also observes plain calls for local totals.
+                        calls = python_calls if config is native else 1
+                        self.assertEqual(python_trace.read_text().splitlines(), ["python"] * calls)
 
     def test_claude_pinned_path_may_contain_discovery_option(self):
         root = PurePosixPath("/a --discover folder")
@@ -368,7 +371,7 @@ class InstalledAgyTests(unittest.TestCase):
         adapter = self.h.package("antigravity") / "scripts/antigravity_backtick_guard.py"
         if os.name == "nt":
             self.assertNotIn('"', handler["command"])
-            token = handler["command"].split(" -B ", 1)[1].split(" ", 1)[0]
+            token = handler["command"].split(" -B -S ", 1)[1].split(" ", 1)[0]
             self.assertTrue(Path(token).samefile(adapter))
             self.assertIn("|| exit /b 0", handler["command"])
         else:
@@ -433,7 +436,7 @@ class InstalledCodexTests(unittest.TestCase):
         rule = h.declared("codex", "PreToolUse", "^Bash$")
         self.assertEqual(rule["timeout"], 30)
         if os.name == "nt":
-            self.assertIn("-File", rule["command"])
+            self.assertTrue("hook_runtime.py" in rule["command"] or "-Installed" in rule["command"])
             for command, deny in [(PROBE, True), ('Write-Output "a`tb"', False), ("echo plain", False),
                                   ('if ($false) { git commit -q --amend --no-edit }; "x`ty" | Out-Null', False)]:
                 with self.subTest(command=command):
@@ -507,6 +510,8 @@ class InstallRoundtripTests(unittest.TestCase):
                 h.install(host)
                 original = config.read_bytes()
                 shutil.rmtree(h.package(host))
+                row, = json.loads(h.manage("report", host, "--json").stdout)
+                self.assertEqual(row["registration"], "check-doctor")
                 result = h.manage("uninstall", host, check=False)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(b"registration", result.stderr)

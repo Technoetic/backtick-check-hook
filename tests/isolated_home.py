@@ -25,7 +25,8 @@ class IsolatedHome:
         self.env = {
             k: v for k, v in os.environ.items()
             if not k.upper().startswith(("GEMINI_", "GOOGLE_", "BASH_FUNC_"))
-            and k.upper() not in ("BASH_ENV", "ENV", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR")
+            and k.upper() not in ("BASH_ENV", "ENV", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR",
+                                  "BACKTICK_CHECK_SYNTHETIC", "BACKTICK_CHECK_NO_STATS")
         }
         for key, directory in {
             "HOME": self.home, "USERPROFILE": self.home,

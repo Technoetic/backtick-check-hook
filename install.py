@@ -3,6 +3,7 @@ import argparse
 import base64
 from contextlib import contextmanager
 import copy
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -22,8 +23,7 @@ ON_WINDOWS = os.name == "nt"
 WINDOWS_SHELL = Path(os.environ.get("SystemRoot", "/")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 PAYLOADS = {
     "claude": ("scripts/bash_quote_guard.py", "scripts/ps_publish_guard.py", ".claude-plugin/plugin.json"),
-    "codex": ("scripts/ps_publish_guard.py", "scripts/codex_ps_publish_hook.ps1") if ON_WINDOWS else
-             ("scripts/bash_quote_guard.py", "scripts/codex_posix_hook.py"),
+    "codex": ("scripts/ps_publish_guard.py",) if ON_WINDOWS else ("scripts/bash_quote_guard.py",),
     "antigravity": ("scripts/antigravity_backtick_guard.py",
                     "scripts/ps_publish_guard.py" if ON_WINDOWS else "scripts/bash_quote_guard.py"),
 }
@@ -160,7 +160,8 @@ def claude_command(template, dest, python):
 
 
 def installed_files(host, dest, python):
-    files = {name: (ROOT / name).read_bytes() for name in ("LICENSE", *PAYLOADS[host])}
+    common = ("LICENSE", "scripts/activity.py", "scripts/session_probe.py", "scripts/hook_runtime.py")
+    files = {name: (ROOT / name).read_bytes() for name in (*common, *PAYLOADS[host])}
     if host == "claude":
         template = read_object((ROOT / "hooks/hooks.json").read_bytes())
         for groups in template["hooks"].values():
@@ -172,10 +173,19 @@ def installed_files(host, dest, python):
         return files, template["hooks"]
     if host == "codex" and ON_WINDOWS:
         # A session can dispatch this declaration through cmd or PowerShell.
-        command = (unquoted_windows_path(WINDOWS_SHELL) +
-                   " -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
-                   quoted_path(dest / "scripts/codex_ps_publish_hook.ps1", powershell=True) +
-                   " -PythonPath " + quoted_path(python, powershell=True))
+        runtime = quoted_path(dest / "scripts/hook_runtime.py", powershell=True)
+        try:
+            interpreter = unquoted_windows_path(python)
+        except InstallError:
+            # A quoted executable is interpreted differently by cmd and PowerShell.
+            script = "scripts/codex_ps_publish_hook.ps1"
+            files[script] = (ROOT / script).read_bytes()
+            command = (unquoted_windows_path(WINDOWS_SHELL) +
+                       " -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+                       quoted_path(dest / script, powershell=True) +
+                       " -Installed -PythonPath " + quoted_path(python, powershell=True))
+        else:
+            command = f"{interpreter} -I -S -X utf8 -B {runtime}"
     elif host == "antigravity" and ON_WINDOWS:
         interpreter = unquoted_windows_path(
             python, "The Python interpreter path requires an unquoted spelling. Run this installer with "
@@ -188,10 +198,10 @@ def installed_files(host, dest, python):
                   "for a usable 8.3 name for the profile path, or use an account whose profile path has no "
                   "spaces or shell metacharacters.")
         adapter = (Path(profile) / dest.relative_to(home) / "scripts/antigravity_backtick_guard.py").as_posix()
-        command = f"{interpreter} -I -X utf8 -B {adapter} 2>nul || exit /b 0"
+        command = f"{interpreter} -I -X utf8 -B -S {adapter} 2>nul || exit /b 0"
     else:
-        filename = "codex_posix_hook.py" if host == "codex" else "antigravity_backtick_guard.py"
-        command = shlex.join([str(python), "-I", "-X", "utf8", "-B", str(dest / "scripts" / filename)])
+        filename = "hook_runtime.py" if host == "codex" else "antigravity_backtick_guard.py"
+        command = shlex.join([str(python), "-I", "-X", "utf8", "-B", "-S", str(dest / "scripts" / filename)])
         if host == "antigravity":
             command += " --shell=bash 2>/dev/null || exit 0"
     matcher, timeout = ("^Bash$", 30) if host == "codex" else ("run_command|manage_task", 15)
@@ -278,6 +288,14 @@ def editing(directory):
         lock.unlink()
 
 
+def refers_to_install(config, host, dest):
+    table = json.dumps(config.get("hooks", {}), ensure_ascii=False)
+    encoded = base64.b64encode(dest.as_posix().encode("utf-8")).decode("ascii")
+    normalized = table.replace("\\\\", "/").casefold()
+    refers_to_package = dest.as_posix().casefold() + "/" in normalized or encoded in table
+    return (host == "antigravity" and NAME in config) or (host != "antigravity" and refers_to_package)
+
+
 def change(host, action):
     if action == "install" and sys.version_info[:2] < MIN_PYTHON:
         raise InstallError(PYTHON_REQUIREMENT)
@@ -296,11 +314,7 @@ def change(host, action):
         config = read_object(raw) if raw is not None else {}
         old = load_state(dest, host)
         if not old and action == "uninstall":
-            table = json.dumps(config.get("hooks", {}), ensure_ascii=False)
-            encoded = base64.b64encode(dest.as_posix().encode("utf-8")).decode("ascii")
-            normalized = table.replace("\\\\", "/").casefold()
-            refers_to_package = dest.as_posix().casefold() + "/" in normalized or encoded in table
-            if (host == "antigravity" and NAME in config) or (host != "antigravity" and refers_to_package):
+            if refers_to_install(config, host, dest):
                 raise InstallError(f"A hook registration remains in {cfg.name} without its installation "
                                    "receipt. Inspect the declaration and remove the stale entry before reinstalling.")
             return
@@ -395,7 +409,8 @@ def claude_shell():
 
 
 def synthetic_reply(host, event, deny, cmd, cwd):
-    result = subprocess.run(cmd, input=json_bytes(event), capture_output=True, cwd=cwd, timeout=14)
+    result = subprocess.run(cmd, input=json_bytes(event), capture_output=True, cwd=cwd, timeout=14,
+                            env=dict(os.environ, BACKTICK_CHECK_SYNTHETIC="1"))
     if host == "claude":
         return (result.returncode == (2 if deny else 0)
                 and (not deny or b"[backtick-check-hook]" in result.stderr))
@@ -464,6 +479,36 @@ def version_string(text):
     return text
 
 
+PROBE_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def describe_probe(result, probe):
+    """A manual probe applies only to the exact installation and running host."""
+    warnings = result["warnings"]
+    if probe is None:
+        warnings.append("Host probes unrecorded. Run the three probes in a fresh host session.")
+        return
+    probe = probe if isinstance(probe, dict) else {}
+    try:
+        result["last_probe_version"] = version_string(probe.get("version"))
+        datetime.strptime(probe.get("utc"), PROBE_TIME_FORMAT)
+        result["last_probe_utc"] = probe["utc"]
+    except (TypeError, ValueError, argparse.ArgumentTypeError):
+        result["host_probe"] = "stale"
+        warnings.append("Incomplete or legacy probe receipt. Repeat the manual host probes.")
+        return
+    if result["host_version"]:
+        result["version_drift"] = result["host_version"] != probe["version"]
+    if (result["version_drift"] or result["files_sha256"] != probe.get("files")
+            or result["declarations_sha256"] != probe.get("declarations")):
+        result["host_probe"] = "stale"
+        warnings.append("Host version, files or declaration changed or missing. Repeat the manual host probes.")
+    elif result["synthetic"] != "passed" or result["version_source"] != "operator-running-host":
+        result["host_probe"] = "unverified"
+    else:
+        result["host_probe"] = "operator-recorded"
+
+
 def examine(host, selected_version, record=False):
     cfg = location(host)
     dest = cfg.parent / NAME
@@ -472,7 +517,8 @@ def examine(host, selected_version, record=False):
     result = {"host": host, "configuration": display_path(cfg), "synthetic": "not-run", "host_probe": "unrecorded",
               "host_version": version, "version_source": "operator-running-host" if selected_version else
               ("on-disk" if version else "unknown"), "version_drift": None,
-              "last_probe_version": None, "trust": "review /hooks in the running CLI or Review hooks in the desktop app" if host == "codex"
+              "last_probe_version": None, "last_probe_utc": None,
+              "trust": "review /hooks in the running CLI or Review hooks in the desktop app" if host == "codex"
               else "not-applicable", "warnings": warnings}
     if sys.version_info[:2] < MIN_PYTHON:
         warnings.append(PYTHON_REQUIREMENT)
@@ -520,9 +566,12 @@ def examine(host, selected_version, record=False):
     except (OSError, ValueError, InstallError, subprocess.SubprocessError):
         warnings.append("Check hook registration, installed files and interpreter availability.")
         result["synthetic"] = "failed"
-    fingerprint = digest(json_bytes(state["files"]))
-    if record and result["synthetic"] == "passed":
-        state["last_probe"] = {"version": selected_version, "files": fingerprint}
+    result["files_sha256"] = digest(json_bytes(state["files"]))
+    result["declarations_sha256"] = digest(json_bytes(expected))
+    if record and selected_version and result["synthetic"] == "passed":
+        state["last_probe"] = {"version": selected_version, "files": result["files_sha256"],
+                               "declarations": result["declarations_sha256"],
+                               "utc": datetime.now(timezone.utc).strftime(PROBE_TIME_FORMAT)}
         with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as stream:
             tmp = Path(stream.name)
             stream.write(json_bytes(state))
@@ -530,28 +579,71 @@ def examine(host, selected_version, record=False):
             os.replace(tmp, dest / MARKER)
         finally:
             tmp.unlink(missing_ok=True)
-    probe = state.get("last_probe", {})
-    result["files_sha256"] = fingerprint
-    result["declarations_sha256"] = digest(json_bytes(expected))
-    result["last_probe_version"] = probe.get("version")
-    if not probe:
-        warnings.append("Host probes unrecorded. Run the three probes in a fresh host session.")
-    else:
-        result["host_probe"] = "operator-recorded"
-        if result["host_version"]:
-            result["version_drift"] = result["host_version"] != probe["version"]
-        if result["version_drift"] or fingerprint != probe["files"]:
-            result["host_probe"] = "stale"
-            warnings.append("Version or installed hook changed since the user-recorded host probe.")
+    describe_probe(result, state.get("last_probe"))
     return result, 0 if result["synthetic"] == "passed" else 1
+
+
+def registration_status(host):
+    """Inspect the receipt without executing a registered command."""
+    try:
+        cfg = location(host)
+        dest = cfg.parent / NAME
+        state = load_state(dest, host)
+        if not state:
+            config = read_object(read_config(cfg) or b"{}")
+            return "check-doctor" if refers_to_install(config, host, dest) else "not-installed"
+        files, expected = installed_files(host, dest, Path(state["python"]))
+        if expected != state["entries"] or state["files"] != {k: digest(v) for k, v in files.items()}:
+            return "changed"
+        check_files(dest, state, files)
+        remove_owned(registrations(read_object(read_config(cfg) or b"{}"), host), expected)
+        return "registered" if Path(state["python"]).is_file() else "missing-python"
+    except (InstallError, KeyError, TypeError, OSError, ValueError, RecursionError):
+        return "check-doctor"
+
+
+def report(host, as_json, reset=False):
+    activity = runpy.run_path(str(ROOT / "scripts/activity.py"))
+    rows = []
+    for name in ([host] if host else PAYLOADS):
+        row = {"host": name, "registration": registration_status(name)}
+        try:
+            row.update(activity["totals"](location(name).parent, name, reset=reset))
+            row["stats"] = "disabled" if os.environ.get(activity["DISABLE"]) == "1" else "local"
+        except Exception:
+            row["stats"] = "unavailable"
+        rows.append(row)
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=True))
+    else:
+        print("Backtick Check  |  Local adapter totals  |  UTC")
+        print("Host          Registration   Checked  Allowed  Denied  Errors Timeout  Last event")
+        for row in rows:
+            line = f"{row['host']:<13} {row['registration']:<14}"
+            if row["stats"] == "unavailable":
+                print(line, "statistics unavailable")
+                continue
+            print(line, f"{row['checked']:>7} {row['allowed']:>8} {row['denied']:>7}",
+                  f"{row['error']:>7} {row['timeout']:>7} ", row["last_utc"] or "-")
+        print("Checked = allowed + denied. Registration does not confirm host trust or execution.")
+        if os.environ.get(activity["DISABLE"]) == "1":
+            print("Statistics disabled in this environment.")
+    return int(any(row["stats"] == "unavailable" for row in rows))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "uninstall", "doctor", "record-probe"])
-    parser.add_argument("--host", required=True, choices=PAYLOADS)
+    parser.add_argument("action", choices=["install", "uninstall", "doctor", "record-probe", "report", "reset-stats"])
+    parser.add_argument("--host", choices=PAYLOADS, help="report defaults to all three hosts")
+    parser.add_argument("--json", action="store_true", help="machine-readable local statistics")
     parser.add_argument("--host-version", type=version_string, help="version shown by the running host")
     args = parser.parse_args()
+    if args.action != "report" and not args.host:
+        parser.error("--host is required for this action")
+    if args.action in ("report", "reset-stats"):
+        return report(args.host, args.json, reset=args.action == "reset-stats")
+    if args.json:
+        parser.error("--json is for report and reset-stats")
     try:
         if args.action in ("install", "uninstall"):
             change(args.host, args.action)

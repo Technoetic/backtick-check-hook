@@ -993,6 +993,7 @@ def self_test(settings_paths=None, bash=None, env=None, budget: float = SELF_TES
         else:
             settings_paths = [str(root / "hooks" / "hooks.json")]
     env = dict(os.environ if env is None else env)
+    env["BACKTICK_CHECK_SYNTHETIC"] = "1"
     env["CLAUDE_PLUGIN_ROOT"] = root.as_posix()
     unreadable, entries, seen = [], [], set()
     for path in settings_paths:
@@ -1132,7 +1133,7 @@ def main(argv=None) -> int:
             return 0
         message = format_message(violations)
     except Exception:   # 검사기 고장이 작업을 막지 않게 한다
-        return 0
+        return 1 if "--adapter-check" in argv else 0
     try:
         sys.stderr.buffer.write(message.encode("utf-8", "backslashreplace"))
         sys.stderr.flush()

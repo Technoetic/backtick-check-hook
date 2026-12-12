@@ -20,29 +20,25 @@
      - Windows(sys.platform == "win32")에서는 기본 PowerShell 실행 환경에 맞춰
        toolCall.args의 Shell/shell 힌트를 무시하고 PowerShell(ps_publish_guard.py)을 쓴다.
      - 그 밖의 OS에서는 toolCall.args의 Shell/shell 힌트(있다면) 또는 기본 Bash(bash_quote_guard.py)를 쓴다.
-  4. 해당 공용 검사기를 --raw --block-code=42로 실행해 문자열을 표준 입력으로 넘긴다.
+  4. 설치 공용 어댑터에서 해당 검사기를 --raw --block-code=42로 실행해 문자열을 표준 입력으로 넘긴다.
      종료 코드가 정확히 42일 때만 {"decision": "deny", "reason": "<검사기 stderr>"}를 돌려준다.
      그 밖의 종료 코드(0, 파일 없음 2, 예외, 타임아웃)와 어댑터 자신의 오류는 모두 빈 출력(종료 0)으로
      통과시켜 검사기 고장이 작업을 멈추지 않게 한다.
 """
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
+SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS_DIR))
+import hook_runtime as runtime
+
 RUN_COMMAND_TOOL = "run_command"
 MANAGE_TASK_TOOL = "manage_task"
-BLOCK_CODE = 42
-GUARD_TIMEOUT = 10.0
-BT = "`"
-SCRIPTS_DIR = Path(__file__).resolve().parent
-GUARD_FILES = {
-    "powershell": "ps_publish_guard.py",
-    "bash": "bash_quote_guard.py",
-}
+GUARD_TIMEOUT = runtime.TIMEOUT
+GUARD_FILES = runtime.GUARDS
 
 
 def extract_command(payload) -> tuple[str | None, dict]:
@@ -106,41 +102,6 @@ def select_shell(args: dict | None, *, platform: str | None = None, override: st
     return "bash"
 
 
-def run_guard(
-    command: str,
-    shell: str,
-    *,
-    scripts_dir: Path | str = SCRIPTS_DIR,
-    python_exe: str = sys.executable,
-    timeout: float = GUARD_TIMEOUT,
-) -> str | None:
-    """셸에 맞는 공용 검사기를 --raw --block-code=42로 부른다. 막아야 하면 사유 문자열, 아니면 None."""
-    if BT not in command:
-        return None
-    guard_name = GUARD_FILES.get(shell)
-    if not guard_name:
-        return None
-    guard_path = Path(scripts_dir) / guard_name
-    if not guard_path.is_file():
-        return None
-    try:
-        proc = subprocess.run(
-            [python_exe, "-I", "-X", "utf8", "-B", str(guard_path), "--raw", f"--block-code={BLOCK_CODE}"],
-            input=command.encode("utf-8", "replace"),
-            capture_output=True,
-            timeout=timeout,
-        )
-    except Exception:
-        return None
-    if proc.returncode != BLOCK_CODE:
-        return None
-    reason = proc.stderr.decode("utf-8", "replace").strip()
-    if not reason:
-        tag = "ps-publish-guard" if shell == "powershell" else "bash-quote-guard"
-        reason = f"[backtick-check-hook] [{tag}] Blocked a command containing a live backtick."
-    return reason
-
-
 def evaluate_payload(
     payload,
     *,
@@ -159,7 +120,7 @@ def evaluate_payload(
     if not command:
         return None
     shell = select_shell(args, platform=platform, override=shell_override)
-    reason = run_guard(
+    _, reason = runtime.check(
         command,
         shell,
         scripts_dir=scripts_dir,
@@ -180,28 +141,14 @@ def _parse_shell_override(argv: list[str]) -> str | None:
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    result = None
-    try:
-        raw = sys.stdin.buffer.read().decode("utf-8-sig", "replace")
-        if raw.strip():
-            payload = json.loads(raw)
-            result = evaluate_payload(
-                payload,
-                shell_override=_parse_shell_override(argv),
-            )
-    except Exception:
-        result = None
-    if result is not None:
-        try:
-            out = (json.dumps(result, ensure_ascii=False) + "\n").encode("utf-8")
-            sys.stdout.buffer.write(out)
-            sys.stdout.buffer.flush()
-        except Exception:
-            pass
-    return 0
+def adapter_input(payload, override):
+    command, args = extract_command(payload)
+    name = payload["toolCall"]["name"]
+    if not command and (name == RUN_COMMAND_TOOL or (
+            name == MANAGE_TASK_TOOL and (args.get("Action") or args.get("action")) == "send_input")):
+        raise ValueError("Missing command or input")
+    return command, select_shell(args, override=override)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(runtime.main("antigravity", _parse_shell_override(sys.argv[1:]), adapter_input))

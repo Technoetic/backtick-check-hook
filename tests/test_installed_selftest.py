@@ -2,15 +2,79 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import sys
 import time
 import unittest
 from unittest import mock
 
-from isolated_home import IsolatedHome
+from isolated_home import INSTALLER, IsolatedHome
 from test_bash_quote_guard import BASH, g
 from timing_limits import timing_limit
+
+
+class ManualProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.h = IsolatedHome(self)
+        self.h.install("codex")
+        self.receipt = self.h.package("codex") / "state.json"
+        self.examine = runpy.run_path(str(INSTALLER))["examine"]
+        self.enterContext(mock.patch.dict(os.environ, self.h.env, clear=True))
+        # Isolate receipt checks from the slow adapter tests in test_installed_hooks.
+        self.synthetic = mock.Mock(return_value=True)
+        self.enterContext(mock.patch.dict(self.examine.__globals__, synthetic=self.synthetic))
+
+    def check(self, version="1.2.3", record=False):
+        report, code = self.examine("codex", version, record=record)
+        self.assertEqual(code, 0, report)
+        return report
+
+    def test_declaration_change_alone_invalidates_manual_confirmation(self):
+        self.assertEqual(self.check()["host_probe"], "unrecorded")
+        before = self.check(record=True)
+        self.assertEqual(before["host_probe"], "operator-recorded")
+        self.assertRegex(before["last_probe_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.h.install("codex")
+        self.assertEqual(self.check()["host_probe"], "operator-recorded")
+
+        # Reinstall the same payload with a different Python in the command.
+        venv = self.h.root / "venv"
+        create = self.h.run([sys.executable, "-I", "-B", "-m", "venv", "--without-pip", str(venv)])
+        self.assertEqual(create.returncode, 0, create.stderr)
+        python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        reinstall = self.h.run([str(python), "-I", "-B", str(INSTALLER), "install", "--host", "codex"])
+        self.assertEqual(reinstall.returncode, 0, reinstall.stderr)
+        after = self.check()
+        self.assertEqual(before["files_sha256"], after["files_sha256"])
+        self.assertNotEqual(before["declarations_sha256"], after["declarations_sha256"])
+        self.assertEqual(after["host_probe"], "stale")
+        self.assertEqual(after["last_probe_utc"], before["last_probe_utc"])
+        self.assertEqual(self.check(record=True)["host_probe"], "operator-recorded")
+
+    def test_legacy_incomplete_and_damaged_receipts_require_new_confirmation(self):
+        self.check(record=True)
+        state = json.loads(self.receipt.read_bytes())
+        probe = state["last_probe"]
+        for receipt in ({"version": probe["version"], "files": probe["files"]},
+                        {**probe, "declarations": None}, {**probe, "utc": "invalid"},
+                        {**probe, "files": "0" * 64}, {}, []):
+            with self.subTest(receipt=receipt):
+                self.receipt.write_text(json.dumps({**state, "last_probe": receipt}), encoding="utf-8")
+                self.assertEqual(self.check()["host_probe"], "stale")
+
+    def test_missing_version_or_failed_checks_cannot_confirm_or_replace_a_probe(self):
+        self.check(record=True)
+        before = self.receipt.read_bytes()
+        self.assertEqual(self.check(version=None)["host_probe"], "unverified")
+        with mock.patch.dict(self.examine.__globals__, host_version=lambda host: "1.2.3"):
+            self.assertEqual(self.check(version=None)["host_probe"], "unverified")
+        self.assertEqual(self.check(version="1.2.4")["host_probe"], "stale")
+        self.synthetic.return_value = False
+        report, code = self.examine("codex", "1.2.3", record=True)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["host_probe"], "unverified")
+        self.assertEqual(self.receipt.read_bytes(), before)
 
 
 @unittest.skipUnless(BASH, "no usable bash (Git Bash) on this machine")

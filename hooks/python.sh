@@ -11,6 +11,13 @@ mode=$1
 guard=$2
 
 if [ "$mode" = check ]; then
+    if [ "${#python[@]}" -gt 0 ]; then
+        # The installed adapter reads stdin directly. Keep the plugin's
+        # interpreter discovery and zero-Python fast path below.
+        "${python[@]}" -I -X utf8 -B -S "${guard%/*}/hook_runtime.py" --claude "$guard"
+        [ $? -eq 42 ] && exit 2
+        exit 0
+    fi
     IFS= read -r -d '' data
     case "$data" in *'`'*|*u0060*) ;; *) exit 0 ;; esac
 elif [ "$mode" != session ]; then

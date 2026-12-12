@@ -80,7 +80,7 @@ BLOCK = {
     "gh-api-field": "gh api repos/o/r/issues -f title=t -f body=\"use {b}x{b} now\"",
     # -F 파일·-F - 로 넘기는 글을 같은 명령에서 큰따옴표로 채운 꼴,
     # 공백 없는 대입, 묶음 낱말 뒤나 붙여 쓴 -R, 붙여 쓴 gh api -f
-    "commit-file-from-escape-in-same-command": "git commit -F msg.txt; Write-Output \"done{b}n\"",
+    "commit-file-redirection": "Write-Output \"done{b}n\" > msg.txt; git commit -F msg.txt",
     "commit-from-stdin": "\"fix {b}x{b} now\" | git commit -F -",
     "commit-from-here-string": "@\"\nfix {b}x{b} now\n\"@ | git commit -F -",
     "commit-file-written-here": "Set-Content msg.txt \"fix {b}x{b} now\"; git commit -F msg.txt",
@@ -112,6 +112,9 @@ ALLOW = {
     "doubled-single-quote": "git commit -m 'it''s {b}fine{b}'",
     "api-jq-in-single-quotes": "gh api repos/o/r/releases --jq '.[0].body | {b}x{b}'",
     "no-backtick-at-all": "git -C repo commit -F D:/x/msg.txt",
+    "commit-file-and-unrelated-newline": "git commit -F msg.txt; Write-Output \"done{b}n\"",
+    "simple-commit-subject-body": "git commit -m \"subject{b}nbody\"",
+    "simple-commit-korean": "git commit --message \"제목{b}n본문\"",
     "word-containing-gh": "Write-Output \"high{b}n\"; ghost release create",
     # 둥근 큰따옴표로 닫는 @"..."@ 뒤의 깨끗한 게시를 막지 않는다
     "curly-double-here-closer": "$n = @\"\nplain\n\u201d@\ngh release edit v1 --notes 'use {b}y{b}' --title $n",
@@ -180,6 +183,7 @@ class DecisionTests(unittest.TestCase):
         self.assertIn("--notes-file", message)
         self.assertIn("--body-file", message)
         self.assertIn("git commit -F", message)
+        self.assertIn("git commit -m '제목' -m '본문'", message)
         self.assertIn("git tag -F", message)
         self.assertIn("1:", message)
         self.assertIn("5.1", message)
@@ -298,6 +302,14 @@ NARROW_FIXTURES = (
 )
 
 NARROW_BOUNDARY_PASS = {
+    "file-with-independent-output": "Write-Output \"a{b}tb\"; gh pr create --body-file draft.md",
+    "file-with-independent-host": "Write-Host \"a{b}tb\"\r\ngh issue comment 1 -F 'draft 1.md'",
+    "notes-file-equals": "Write-Output \"a{b}tb\"; gh release create v1 --notes-file=notes.md",
+    "bundled-short-file-flag-attached": "Write-Output \"a{b}tb\"; gh release create v1 -dFnotes.md",
+    "amend-overridden-by-file": "git commit -q --amend --no-edit -F msg.txt; Write-Output \"a{b}tb\"",
+    "diagnostics-around-file": (
+        "Write-Output \"a{b}tb\"; git commit -F msg.txt; Write-Output \"done{b}r{b}n\""
+    ),
     "amend-no-edit-then-tab": "if ($false) { git commit -q --amend --no-edit }; \"x{b}ty\" | Out-Null",
     "commit-reuse-short-C": "git commit -C HEAD; Write-Output \"a{b}tb\"",
     "commit-reuse-long": "git commit --reuse-message=HEAD; Write-Output \"a{b}tb\"",
@@ -324,6 +336,25 @@ NARROW_BOUNDARY_PASS = {
 }
 
 NARROW_BOUNDARY_BLOCK = {
+    "active-backticks-in-title": "Write-Output \"a{b}tb\"; gh pr create --title \"{b}x{b}\" --body-file draft.md",
+    "variable-path": "Write-Output \"a{b}tb\"; git commit -F $path",
+    "file-from-stdin": "Write-Output \"a{b}tb\"; git commit -F -",
+    "file-from-stdin-equals": "Write-Output \"a{b}tb\"; gh pr create --body-file=-",
+    "piped-output-into-file": "Write-Output \"a{b}tb\" | Set-Content x; gh pr create --body-file x",
+    "pipe-on-next-line": "Write-Output \"a{b}tb\"\n | Out-File x; gh pr create --body-file x",
+    "subexpression-writing-file": 'Write-Host "$(Set-Content x "a{b}tb")"; git commit -F x',
+    "nested-output": "$(Write-Output \"a{b}tb\") > x; git commit -F x",
+    "dynamic-output": "Write-Output \"$name{b}n\"; gh pr create --body-file draft.md",
+    "output-is-not-a-whitespace-escape": "Write-Output \"{b}x{b}\"; git commit -F x",
+    "stdin-and-file-combined": "Write-Output \"a{b}tb\" | gh pr create --body-file draft.md",
+    "unclosed-markdown": "git commit -m \"use {b}node\"",
+    "commit-markdown-n": "git commit -m \"add{b}npm{b}new\"",
+    "commit-possible-markdown-pair": "git commit -m \"add{b}r{b}notes\"",
+    "commit-newline-plus-markdown": "git commit -m \"subject{b}nuse {b}node{b}\"",
+    "commit-other-escape": "git commit -m \"subject{b}tbody\"",
+    "commit-interpolation": "git commit -m \"$subject{b}nbody\"",
+    "commit-unquoted-newline": "git commit -m subject{b}nbody",
+    "gh-note-newline": "gh release create v1 --notes \"subject{b}nbody\"",
     "two-publish-first-no-edit-second-bad": (
         "git commit -q --amend --no-edit\ngh release create v1 --notes \"bad {b}x{b}\""
     ),
@@ -334,13 +365,13 @@ NARROW_BOUNDARY_BLOCK = {
         "Write-Output \"tab:{b}t|\"\ngh release create v1 --notes 'safe {b}x{b}'\ngit commit -F msg.txt"
     ),
     "amend-no-edit-overridden-by-m": "git commit -q --amend --no-edit -m \"bad {b}x{b}\"",
-    "amend-no-edit-overridden-by-F": "git commit -q --amend --no-edit -F msg.txt; Write-Output \"a{b}tb\"",
+    "amend-no-edit-overridden-by-F": "Set-Content msg.txt \"a{b}tb\"; git commit -q --amend --no-edit -F msg.txt",
     "amend-no-edit-overridden-by-e": "git commit -q --amend --no-edit -e; Write-Output \"a{b}tb\"",
     "global-C-not-commit-reuse": "git -C D:/repo commit -m \"bad {b}x{b}\"",
     "notes-equals-dq": "gh release create v1 --notes=\"use {b}x{b}\"",
     "notes-equals-var-flow": "$n = \"use {b}x{b}\"; gh release create v1 --notes=$n",
-    "notes-file-equals-whole-command": "Write-Output \"a{b}tb\"; gh release create v1 --notes-file=notes.md",
-    "bundled-short-file-flag-attached": "Write-Output \"a{b}tb\"; gh release create v1 -dFnotes.md",
+    "notes-file-equals-written": "Set-Content notes.md \"a{b}tb\"; gh release create v1 --notes-file=notes.md",
+    "bundled-short-file-flag-written": "Set-Content notes.md \"a{b}tb\"; gh release create v1 -dFnotes.md",
     "body-equals-dq": "gh pr create --title=\"t\" --body=\"see {b}x{b}\"",
     "var-chain-two-hops": "$a = \"use {b}x{b}\"; $b = $a; gh release create v1 --notes $b",
     "multiline-assign-continuation": "$n =\n  \"use {b}x{b}\"\ngh release create v1 --notes $n",
@@ -529,6 +560,18 @@ class EntryPointTests(unittest.TestCase):
 
     def test_raw_mode(self):
         self.assertEqual(_run(_cases(BLOCK)["pr-body"].encode("utf-8"), "--raw").returncode, 2)
+
+    def test_only_adapter_requests_distinguish_internal_errors_from_allow(self):
+        with mock.patch.object(g.sys, "stdin") as stdin, \
+                mock.patch.object(g, "find_problem", side_effect=ValueError("test failure")):
+            stdin.buffer.read.return_value = b"git status"
+            self.assertEqual(g.main(["--raw"]), 0)
+            self.assertEqual(g.main(["--raw", "--adapter-check", "--block-code=42"]), 1)
+
+    def test_adapter_does_not_change_decisions(self):
+        flags = ("--raw", "--adapter-check", "--block-code=42")
+        self.assertEqual(_run(_cases(BLOCK)["pr-body"].encode("utf-8"), *flags).returncode, 42)
+        self.assertEqual(_run(_cases(ALLOW)["simple-commit-subject-body"].encode("utf-8"), *flags).returncode, 0)
 
     def test_too_deep_publish_command_blocks_in_the_hook_process(self):
         command = "gh release create v1 --notes-file n.md\n" + _deep(600)

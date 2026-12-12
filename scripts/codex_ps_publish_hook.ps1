@@ -1,10 +1,16 @@
 # Windows PreToolUse adapter. The installed declaration can pin the interpreter.
-param([string]$PythonPath, [switch]$PythonLauncher)
+param([string]$PythonPath, [switch]$PythonLauncher, [switch]$Installed)
 
 $ErrorActionPreference = 'Stop'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $process = $null
 try {
+    if ($Installed) {
+        if ([IO.Path]::IsPathRooted($PythonPath)) {
+            & $PythonPath -I -S -X utf8 -B (Join-Path $PSScriptRoot 'hook_runtime.py')
+        }
+        exit 0
+    }
     $reader = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8, $false)
     try {
         $payload = $reader.ReadToEnd().TrimStart([char]0xFEFF)

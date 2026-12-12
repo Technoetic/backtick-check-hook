@@ -20,6 +20,7 @@ Write publishing text with a file-writing tool and pass its path to gh or git.
   3) 글이 파일이나 표준 입력으로 들어가면(-F 파일, -F -, --file, --notes-file, --body-file, --input, -t/--template,
      gh api -F, 앞쪽 파이프 |, 스플래팅 @var, $_/$PSItem/$args/$input, 동적 변수 설정 Set-Variable/function/param 등)
      같은 명령에서 그 파일·파이프·변수를 채웠을 수 있으므로 명령 전체 규칙을 유지한다.
+     다만 정적 파일 게시 하나와 공백 이스케이프만 쓴 독립적인 Write-Output·Write-Host 문장만 있으면 허용한다.
   4) 간접 실행(Invoke-Expression, iex, powershell/pwsh -c/-Command, [scriptblock]::Create, InvokeScript,
      코드 자리의 문자열·변수·하위식 대상 호출 연산자 &)이 명령 어디에든 있으면 명령 전체 규칙을 유지한다
      (eval 계열은 작은따옴표·@'...'@ 본문도 코드로 한 번 더 읽고 원문 줄:칸으로 돌려 적는다).
@@ -31,7 +32,8 @@ Write publishing text with a file-writing tool and pass its path to gh or git.
 
 허용하는 것: 작은따옴표와 @'...'@ 안의 백틱(eval 간접 실행이 없으면 글자 그대로다), 주석(# 한 줄,
   <# ... #>), 줄 끝의 백틱(다음 줄로 잇기), 글을 넘기지 않는 명령의 백틱, 인라인 게시 문장과
-  참조 변수에 연결되지 않은 별도 문장의 백틱.
+  참조 변수에 연결되지 않은 별도 문장의 백틱. git commit -m 또는 --message 하나만 쓸 때 큰따옴표 안에서
+  두 텍스트를 공백 없이 잇는 단일 LF 이스케이프는 줄바꿈으로 본다.
 
 주석과 히어스트링을 읽는 법:
   #과 <#은 토큰이 시작하는 자리에서만 주석을 연다. 명령 첫머리, 공백(NBSP·폼 피드·세로 탭 포함)과
@@ -56,7 +58,8 @@ Write publishing text with a file-writing tool and pass its path to gh or git.
   그 뒤 줄을 문자열로 잘못 읽어 놓친다. -Command 없이 넘긴 powershell '...'(5.1은 -Command가 기본값),
   줄을 넘겨 쓴 -Command, 3단보다 깊은 iex, gh <# … #> release처럼 사이에 주석을 둔 꼴, git -C (식)처럼
   괄호 값을 둔 꼴, git tag·merge의 붙여 쓴 메시지(-mfix, --mess=), git commit-tree 같은 배관 명령도 보지 못한다.
-  반대로 파일·표준 입력 게시(-F·--notes-file·--body-file·--input·앞쪽 파이프)와 함께 쓴 관계없는 이스케이프("`n"),
+  닫는 백틱이 없는 글이 위 커밋 줄바꿈과 같은 꼴이면 놓칠 수 있다. 반대로 위 출력문 예외 밖에서
+  파일·표준 입력 게시(-F·--notes-file·--body-file·--input·앞쪽 파이프)와 함께 쓴 관계없는 이스케이프("`n"),
   참조 변수를 읽기 전용으로만 쓰는 다른 문장의 백틱은 보수적으로 막는다(게시 명령을 따로 실행하면 된다).
   파이썬 3.11 미만에서는 소유 한정자(++, *+) 대신 보통 한정자를 쓴다. 판정은 같지만 백틱+CRLF 줄 이음이 아주
   많은 명령에서는 느려질 수 있다.
@@ -64,7 +67,7 @@ Write publishing text with a file-writing tool and pass its path to gh or git.
 동작: bash_quote_guard.py와 같다. 표준 입력으로 훅 JSON을 받는다. 막을 때는 표준 오류에 이유를 쓰고
   --block-code로 준 코드(기본 2)로 끝난다. 그 밖의 모든 경우와 이 스크립트 자신의 오류는 0이다
   (검사기 고장이 작업을 막지 않게 한다). 예외는 하나다: 게시 명령을 끝까지 읽지 못하면 위처럼 막는다.
-  훅 명령은 42를 받아 그때만 2로 바꾼다.
+  훅 명령은 42를 받아 그때만 2로 바꾼다. --adapter-check 모드는 내부 오류를 1로 알려 어댑터가 집계하게 한다.
   손으로 확인: python ps_publish_guard.py --raw < 명령.txt
 """
 from __future__ import annotations
@@ -162,6 +165,16 @@ _SPECIAL_FLOW_VARS = frozenset(("_", "psitem", "args", "input", "matches"))
 _BUILTIN_CONST_VARS = frozenset(("true", "false", "null"))
 _SPLAT_RE = re.compile(r"^@[A-Za-z_][\w:]*$")
 _SHORT_FILE_FLAG = re.compile(r"^-[a-zA-Z]*F")
+_FILE_OPTION = re.compile(r"--(?:notes-file|body-file|file)(?:=(.+))?|-[a-zA-EG-Z]*F(.*)")
+_PLAIN_CHAR = "[^" + DQ + BT + "$\r\n]"
+_LITERAL_OUTPUT = re.compile(
+    r'(?i:Write-(?:Output|Host))[ \t]+"(?:' + _PLAIN_CHAR + "|" + BT + '[tnr])*"'
+)
+# Match the entire invocation. Do not whitelist individual escapes inside Markdown or expressions.
+_COMMIT_LINE_BREAK = re.compile(
+    r'(?i:git(?:\.exe)?[ \t]+commit)[ \t]+(?:-m|--message)[ \t]+"'
+    + _PLAIN_CHAR + r'+(?<!\s)' + BT + r'n(?!\s)' + _PLAIN_CHAR + '+"'
+)
 _CONT_WORD_OPS = frozenset((
     "-f", "-join", "-split", "-replace", "-creplace", "-ireplace",
     "-csplit", "-isplit", "-and", "-or", "-xor", "-band", "-bor", "-bxor",
@@ -813,6 +826,42 @@ def _classify_publish(m, tokens, piped_in):
     return True, bool(has_file or piped_in)
 
 
+def _only_file_and_output(text, match, end, tokens):
+    """Accept only literal diagnostics around one static file publication, in either order."""
+    publish = text[match.start():end]
+    if any(ch in publish for ch in BT + "$@(){}<>|&#,"):
+        return False
+    verb = _VERB.search(match.group())
+    if verb and verb.group(1).lower() == "api":  # gh api -F takes a field, not a file name.
+        return False
+
+    found = False
+    for i, token in enumerate(tokens):
+        if token == "--":
+            break
+        flag = _FILE_OPTION.fullmatch(token)
+        if not flag:
+            continue
+        path = flag[1] or flag[2] or (tokens[i + 1] if i + 1 < len(tokens) else "")
+        path = _unquote_flag_token(path)
+        if found or not path or path.startswith("-"):
+            return False
+        found = True
+    if not found:
+        return False
+
+    before = text[:match.start()].rstrip(" \t")
+    after = text[end:]
+    if (before and before[-1] not in ";\r\n") or (after and after[0] not in ";\r\n"):
+        return False
+    for side in (before, after):
+        for raw in re.split(r"[;\r\n]", side):
+            stmt = raw.strip(" \t")
+            if stmt and not _LITERAL_OUTPUT.fullmatch(stmt):
+                return False
+    return True
+
+
 def _extract_vars(text, start, end, non_code, nc_starts):
     """[start, end) 안의 코드·큰따옴표·@"..."@ 자리에서 참조되는 PowerShell 변수 이름을 소문자 집합으로 모은다.
     작은따옴표·@'...'@·주석 안의 $var는 확장되지 않으므로 제외한다."""
@@ -1179,6 +1228,9 @@ def find_problem(command):
             return Problem(m, [], True, False)
         return None
 
+    if len(command) <= MAX_LEN and _COMMIT_LINE_BREAK.fullmatch(command.strip()):
+        return None
+
     # 코드 자리에 있는 활성 게시 명령만 골라 문장 단위로 검사한다.
     closers = _build_match_closers(scanned, non_code, continuations)
     first_active = None
@@ -1211,7 +1263,11 @@ def find_problem(command):
             first_active = m
         if not ticks:
             continue
-        if ambiguous or needs_whole:
+        if ambiguous:
+            return Problem(m, ticks, False, indirect_extra)
+        if needs_whole:
+            if len(raw_matches) == 1 and _only_file_and_output(scanned, m, stmt_end, tokens):
+                continue
             return Problem(m, ticks, False, indirect_extra)
 
         # 인라인 전용 게시 명령: 1) 게시 문장 자체의 실행되는 백틱
@@ -1291,7 +1347,8 @@ def format_message(command, problem):
         "  이 경우 권장하는 본문 전달 방법은 파일뿐이다. 파일 쓰기 도구로 본문을 파일에 직접 쓰고",
         "  gh release create|edit --notes-file, gh pr|issue ... --body-file, git commit -F, git tag -F로 넘긴다",
         "  (gh api는 -F body=@파일, git merge·notes도 -F. close·reopen의 -c는 파일을 못 받으니 comment --body-file로).",
-        "  백틱이 게시와 상관없는 줄(예: 다른 문자열의 `n)에 있으면 게시 명령을 따로 실행한다.",
+        "  커밋 제목과 본문 사이에 빈 줄을 넣으려면 git commit -m '제목' -m '본문'처럼 인자를 나눈다.",
+        "  백틱이 게시와 상관없는 줄에 있으면 파일 작성과 게시 명령을 따로 실행한다.",
     ]
     return "\n".join(lines) + "\n"
 
@@ -1326,8 +1383,8 @@ def main(argv=None):
         if not problem:
             return 0
         message = format_message(command, problem)
-    except Exception:   # 검사기 고장이 작업을 막지 않게 한다
-        return 0
+    except Exception:   # 어댑터만 오류를 집계하고 작업은 계속한다.
+        return 1 if "--adapter-check" in argv else 0
     try:
         sys.stderr.buffer.write(message.encode("utf-8", "backslashreplace"))
         sys.stderr.flush()
