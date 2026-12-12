@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Added `install.py report` with per-host local totals for allow, deny, errors and timeouts, a JSON mode and `reset-stats`. Set `BACKTICK_CHECK_NO_STATS=1` to opt out.
+- Added `tools/verify_session.py` for three expiring shell-tool checks. Automatic diagnostics and active probe commands leave ordinary counts unchanged.
+- Bound manual confirmation to the running host version, deployed files, declaration and UTC time. Windows Codex now prefers a direct Python adapter. Review its changed declaration in the host.
+- Reduced false positives for static file publication with unrelated literal output and for one newline in a simple commit message. Kept conservative checks for variables, pipelines and indirect execution.
+- Added reproducible adapter benchmarks, concurrent writer tests and POSIX runtime CI. Bash fixtures account for differences in carriage-return handling.
+
 ## 0.2.0
 
 - Narrowed PowerShell publishing checks to the publishing statement and same-command variables or subexpressions referenced by its inline arguments, eliminating false positives from unrelated escapes in separate statements (such as `` "`t" `` or `` Select-String -Pattern "`r" `` alongside single-quoted notes).

@@ -1,7 +1,7 @@
 # 백틱 검사 훅
 
 <div align="center">
-  <a href="https://github.com/Technoetic/backtick-check-hook/releases/tag/v0.2.0"><img src="docs/art/release.svg" alt="릴리스 v0.2.0"></a>
+  <a href="https://github.com/Technoetic/backtick-check-hook/releases/tag/v0.3.0"><img src="docs/art/release.svg" alt="릴리스 v0.3.0"></a>
   <a href="#install-and-check"><img src="docs/art/python.svg" alt="Python 3.11 이상"></a>
   <a href="LICENSE"><img src="docs/art/license.svg" alt="MIT 라이선스"></a>
 </div>
@@ -42,11 +42,12 @@ flowchart TD
 
 ## 🚀 설치와 확인
 
-[릴리스 ZIP](https://github.com/Technoetic/backtick-check-hook/releases/download/v0.2.0/backtick-check-hook-0.2.0.zip)을 풀고 `install.py`가 있는 폴더에서 시작하세요. 다음은 **Windows에서 Codex**에 설치하는 예입니다.
+[릴리스 ZIP](https://github.com/Technoetic/backtick-check-hook/releases/download/v0.3.0/backtick-check-hook-0.3.0.zip)을 풀고 `install.py`가 있는 폴더에서 시작하세요. 다음은 **Windows에서 Codex**에 설치하는 예입니다.
 
 ```powershell
 python -I -X utf8 -B install.py install --host codex
 python -I -X utf8 -B install.py doctor --host codex
+python -I -X utf8 -B install.py report
 ```
 
 > [!IMPORTANT]
@@ -63,11 +64,33 @@ Codex와 Antigravity의 설치형 훅은 Windows에서 PowerShell 검사기, POS
 > [!CAUTION]
 > 훅은 사용자 권한으로 실행됩니다. 다른 사람이 수정할 수 있는 프로젝트 폴더 밖에 신뢰할 수 있는 사본을 두세요. 설정 파일의 서식까지 복원해야 한다면 설치 전에 사본을 보관하세요. [보안과 신뢰](SECURITY.md)
 
+## 실제로 몇 번 작동했나요?
+
+`python -I -X utf8 -B install.py report`로 세 호스트의 등록 상태와 마지막 실행 시각을 확인하세요. 다음은 임시 프로필의 Claude Code CLI에서 세 명령을 보낸 결과입니다. 로컬 모의 모델이 도구 호출을 요청했습니다.
+
+```text
+Host          Registration   Checked  Allowed  Denied  Errors Timeout  Last event
+claude        registered           3        2       1       0       0   2026-12-12T11:30:14Z
+```
+
+- **Checked**는 훅이 통과 또는 차단을 결정한 횟수입니다. 오류와 시간 초과는 별도로 셉니다.
+- **registered**는 등록 파일이 일치한다는 뜻입니다. 신뢰 승인과 실행 여부는 아래 세션 점검으로 확인하세요.
+- 설치형 훅은 명령 원문 없이 결과별 누계와 최근 시각만 로컬에 저장합니다. 자동 검사와 활성 세션 점검은 제외됩니다. [저장 위치·끄기·초기화](README.ko.md#로컬-통계)
+
 <a name="probe-your-host"></a>
 
 ## 🧪 내 대화에서 확인하기
 
-`doctor`는 설치 파일·등록·합성 이벤트를 확인합니다. 실제 대화에서는 호스트가 쓰는 셸에 맞춰 **한 줄씩 별도 호출**로 보내세요. 두 예시 모두 첫 줄은 거짓 분기여서 본문의 명령이 실행되지 않습니다.
+`doctor`는 설치 파일과 등록 명령을 합성 입력으로 검사합니다. 실제 대화에서 시험하려면 설치 폴더에서 다음 두 명령을 순서대로 사용하세요.
+
+1. `python -I -X utf8 -B tools/verify_session.py start --host codex`를 실행합니다.
+2. 출력된 세 줄을 10분 안에 Codex의 셸 도구로 **한 줄씩 따로** 호출합니다. 첫 줄은 훅이 차단하고 나머지 두 줄은 정상 출력되는지 확인합니다.
+3. `python -I -X utf8 -B tools/verify_session.py status --host codex`로 세 판정을 대조합니다. `MISSING`은 관측되지 않은 호출입니다. `FAIL`은 예상과 다른 판정입니다.
+
+<details>
+<summary><strong>고정 예시로 직접 확인하기</strong></summary>
+
+아래 예시는 작동 원리를 확인하는 용도입니다. `status`는 `start`가 생성한 일회용 문구만 인식합니다.
 
 **PowerShell** · Windows용 Codex·Antigravity 또는 Claude Code의 PowerShell 도구
 
@@ -91,31 +114,32 @@ echo plain
 정상이라면 첫 줄은 같은 표지와 함께 차단돼야 합니다. 둘째 줄은 백틱 두 개를 포함한 원문을, 셋째 줄은 `plain`을 출력해야 합니다.
 
 </details>
+</details>
 
 <a name="limits-and-false-positives"></a>
 
 > [!WARNING]
-> PowerShell 인라인 게시는 해당 게시 문장과 참조 변수·하위식 흐름만 검사하지만, 파일·표준 입력·파이프(`-F`, `--notes-file`, `--body-file`, `--input`, 앞쪽 `|`)나 간접 실행·스플래팅·미종결 구문은 **호출 전체** 규칙을 유지합니다. 훅이 미신뢰 상태이거나 검사 시간이 초과되면 명령이 검사 없이 실행될 수 있습니다. [검사 범위와 오탐](README.ko.md#남는-틈과-과잉-차단)
+> PowerShell은 본문 파일, 표준 입력, 파이프, 간접 실행이 섞인 호출을 보수적으로 검사합니다. 독립적인 단순 출력과 정적 파일 게시의 조합 등 일부 예외를 허용합니다. 오류나 시간 초과 시 명령이 검사 없이 진행될 수 있습니다. [검사 범위와 오탐](README.ko.md#남는-틈과-과잉-차단)
 
 <a name="live-host-measurements"></a>
 <a name="python-version-and-local-launcher-timings"></a>
 
-## 📊 v0.2.0 검증 결과
+## 📊 v0.3.0 검증 결과
 
-Windows CI는 Python 3.11~3.15와 콘솔 코드 페이지 949·65001을 조합합니다. 한 조합에서 130건씩, 총 $5 \times 2 \times 130 = 1{,}300$건을 실행하고 Ubuntu 작업에서 결정론적 ZIP 재현성과 SHA-256을 확인합니다. [Check 워크플로 실행 기록](https://github.com/Technoetic/backtick-check-hook/actions/workflows/check.yml)
+Windows의 Python 3.11~3.15와 코드 페이지 949·65001을 조합한 10개 작업, Ubuntu에서 두 Python 버전의 설치·실행·제거 시험, ZIP 재현성 검사로 구성됩니다. [CI 실행 기록](https://github.com/Technoetic/backtick-check-hook/actions/workflows/check.yml)
 
 <details open>
 <summary><strong>훅이 호출되는 과정과 Windows에서 측정한 응답 시간</strong></summary>
 
 | 셸 명령 한 건의 흐름 | 차단 응답 시간 |
 |:---:|:---:|
-| <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/flow.png"><img src="docs/art/flow.gif" alt="셸 입력이 백틱 검사를 거쳐 호스트 판정으로 이어지는 세 단계"></picture> | [![합성 입력 차단 중앙값. Claude Code 2512.2ms, Codex 1103.9ms, Antigravity 378.6ms](docs/art/timing.svg)](docs/art/timing.svg) |
+| <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/flow.png"><img src="docs/art/flow.gif" alt="셸 입력이 백틱 검사를 거쳐 호스트 판정으로 이어지는 세 단계"></picture> | [![합성 입력 차단 중앙값. Claude Code 220.9ms, Codex 174.9ms, Antigravity 162.2ms](docs/art/timing.svg)](docs/art/timing.svg) |
 | 시연용 예시. 이동 속도는 측정값과 무관합니다. | 설치된 훅에 합성 입력을 보낸 뒤 응답까지 측정한 값입니다. |
 
 </details>
 
 > [!NOTE]
-> 시간 차트는 Windows에서 한 번 예열한 뒤 7회 측정한 중앙값입니다. **0.2.0을 설치한 세 호스트의 실제 대화와 체감 지연은 미시험**입니다. [측정 환경과 평문·차단 시간표](README.ko.md#python-버전과-로컬-실행-시간)
+> Windows에서 1회 예열 후 7회 측정한 합성 입력 중앙값입니다. 같은 PC에서 Codex의 평문 처리는 357.7 → 99.2ms로 단축됐습니다. 기본 집계를 켜면 Claude Code와 Antigravity에서는 추가 시간이 들었습니다. [버전별 측정표](README.ko.md#python-버전과-로컬-실행-시간) · [실제 CLI 검증 범위](README.ko.md#실제-호스트-측정)
 
 <a name="remove-troubleshoot-and-test"></a>
 
@@ -136,12 +160,12 @@ python -I -X utf8 -B install.py uninstall --host codex
 ```text
 backtick-check-hook/  ← 패키지 루트
 ├── .claude-plugin/   ← Claude Code 플러그인 선언
-├── .github/          ← Windows 시험과 ZIP 재현성 검사
+├── .github/          ← Windows·Ubuntu 시험과 ZIP 재현성 검사
 ├── hooks/            ← Claude Code 훅 선언과 셸 실행기
 ├── scripts/          ← Bash·PowerShell 검사기와 호스트 어댑터
 ├── tests/            ← 판정·설치·호스트 호출 회귀 시험
-├── tools/            ← Windows 코드 페이지별 시험 실행기
-└── install.py        ← 호스트별 설치·진단·제거
+├── tools/            ← 세션 확인과 성능·코드 페이지 시험
+└── install.py        ← 설치 · 진단 · 통계 · 제거
 ```
 <!-- md-viz:end:repo-tree -->
 
