@@ -4,7 +4,9 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sqlite3
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -121,6 +123,20 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertEqual(json.loads(p.stdout)[0]["stats"], "unavailable")
         self.assertEqual(db.read_bytes(), b"unrelated contents")
+
+    def test_brief_writer_lock_does_not_lose_a_decision(self):
+        self.h.install("codex")
+        self.runtime("echo one")
+        path = self.h.configs["codex"].parent / ".backtick-check-hook.codex.sqlite3"
+        db = sqlite3.connect(path)
+        self.addCleanup(db.close)
+        db.execute("BEGIN IMMEDIATE")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(self.runtime, "echo two")
+            time.sleep(0.50)
+            db.rollback()
+            self.assertEqual(result.result().returncode, 0)
+        self.assertEqual(self.report()["allowed"], 2)
 
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell interpreter fallback")
     def test_codex_quoted_interpreter_fallback(self):

@@ -17,7 +17,7 @@ def database(directory, host):
 def connection(path, create=False):
     import sqlite3
 
-    if create:
+    if create and not path.exists():
         try:
             os.close(os.open(path, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600))
         except FileExistsError:
@@ -26,9 +26,13 @@ def connection(path, create=False):
         raise ValueError("Expected a private statistics file.")
     # The installer and runtime share this file across upgrades, outside the
     # immutable payload. Never open the current workspace or a missing DB by URI.
-    db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=0.20)
+    # Cold starts can overlap the first schema commit, particularly on Windows.
+    # Serialize initialization and updates with a bounded wait.
+    db = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=1.0)
     try:
         db.execute("PRAGMA trusted_schema=OFF")
+        if create:
+            db.execute("PRAGMA synchronous=NORMAL")
         db.execute("BEGIN IMMEDIATE" if create else "BEGIN")
         app_id = db.execute("PRAGMA application_id").fetchone()[0]
         if create and not app_id and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
@@ -50,9 +54,22 @@ def record(host, outcome):
         package = Path(__file__).resolve().parents[1]
         if not (package / "state.json").is_file():
             return
-        with connection(database(package.parent, host), create=True) as db:
-            db.execute("INSERT INTO counts VALUES (?, 1, ?) ON CONFLICT(outcome) DO UPDATE "
-                       "SET n=n+1, last_utc=max(last_utc, excluded.last_utc)", (outcome, int(time.time())))
+        import sqlite3
+        path = database(package.parent, host)
+        timestamp = int(time.time())
+        for attempt in range(3):
+            try:
+                with connection(path, create=True) as db:
+                    db.execute("INSERT INTO counts VALUES (?, 1, ?) ON CONFLICT(outcome) DO UPDATE "
+                               "SET n=n+1, last_utc=max(last_utc, excluded.last_utc)", (outcome, timestamp))
+                break
+            except (PermissionError, sqlite3.OperationalError) as exc:
+                # File creation can race with a sharing lock before SQLite's busy
+                # handler is active. Never retry a failed or ambiguous commit.
+                if isinstance(exc, sqlite3.OperationalError) and getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_CANTOPEN:
+                    break
+                if attempt < 2:
+                    time.sleep(0.02 * (attempt + 1))
     except Exception:
         pass
 

@@ -653,14 +653,14 @@ a=(1 2)#c `mark`
 === comment inside an array assignment | dead
 a=(1 2 # `mark`
 3)
-=== carriage returns around a quoted here-document | ran
+=== carriage returns around a quoted here-document | ran/dead-noisy
 x <<'EOF' > /dev/null<CR>
 body<CR>
 EOF<CR>
 echo "a `mark` b"<CR>
 === carriage return inside single quotes | dead
 echo 'a<CR>`mark`'
-=== backslash, carriage return, newline is a line continuation | ran
+=== backslash, carriage return, newline is a line continuation | ran/dead
 echo a\<CR>
 #b `mark`<CR>
 === single quotes in arithmetic expansion | ran-noisy
@@ -906,6 +906,11 @@ def _review_cases():
             if name is not None:
                 out.append((name, "\n".join(lines).replace("<CR>", "\r").replace("<TAB>", "\t"), kind))
             name, kind = [part.strip() for part in line[4:].rsplit("|", 1)]
+            # Windows Git Bash discards CR. POSIX Bash retains it, changing
+            # here-document terminators and backslash-newline continuations.
+            if "/" in kind:
+                windows, posix = kind.split("/")
+                kind = windows if os.name == "nt" else posix
             lines = []
         else:
             lines.append(line)
