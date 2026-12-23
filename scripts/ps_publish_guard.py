@@ -13,20 +13,25 @@ PowerShell은 큰따옴표와 @"..."@ 안의 백틱을 이스케이프로 읽는
   - 닫는 따옴표 앞의 백틱 때문에 끝나지 않은 문자열
 글이 나가는 자리(_structure, _Judge.run)
   - gh·git 명령. 하위 명령은 가리지 않고, 변수나 전체 경로로 부른 것도 본다
-  - Set-Content·Add-Content·Out-File·Tee-Object·New-Item -Value·Export-Csv, > >>, WriteAllText·AppendAllText, StreamWriter
+  - Set-Content·Add-Content·Out-File·Tee-Object·New-Item -Value·Export-Csv, > >>, WriteAllText·AppendAllText·WriteAllBytes,
+    StreamWriter
   - 간접 실행(iex, powershell -Command, [scriptblock]::Create)에 넘긴 문자열은 그 안을 코드로 한 번 더 읽는다
-  그 문장과 파이프 앞쪽, 거기서 쓰는 변수에 값을 넣은 문장, 함수의 매개변수라면 그 함수를 부른 문장까지 따라간다.
+  그 문장과 파이프 앞쪽, 거기서 쓰는 변수에 값을 넣은 문장, 부른 함수가 돌려주는 글, 매개변수라면 그 함수를 부른 문장까지 따라간다.
+  `"는 값이 그대로 이어지는 길만 따라간다. 검색어·정규식·다른 명령의 인자에 든 것은 gh·git에 닿지 않는다.
 
 막지 않는 것: `n `r`n `t `$ `` 처럼 뜻이 분명한 이스케이프, 작은따옴표·@'...'@·주석·--% 뒤의 백틱, 줄 끝의 줄 이음,
   $이름`_x처럼 변수 이름을 끊는 백틱, `# `& 처럼 결과가 같은 군더더기 이스케이프, 화면에만 나가는 깨진 글.
-  끝까지 읽지 못한 명령(중첩 과다, MAX_LEN·TIME_BUDGET 초과)은 백틱과 gh·git·파일 쓰기가 있으면 막는다.
+  끝까지 읽지 못한 명령(중첩 과다, MAX_LEN·TIME_BUDGET 초과)은 백틱과 gh·git·파일 쓰기(>와 명령 이름)가 있으면 막는다.
 
 남는 틈
   - 보지 않는 곳: .ps1 파일 안의 명령, Bash 도구에서 띄운 PowerShell, -EncodedCommand, bash -c '...'에 작은따옴표로 넘긴 글,
-    gh·git·파일이 아닌 곳으로 가는 글(Invoke-RestMethod, curl.exe, 다른 프로그램의 인자)
-  - 놓치는 꼴: 닫는 백틱이 없고 낱말 목록에도 없는 `n…·`t…은 줄바꿈·탭으로 본다. `n이라는 표기 자체를 설명하는 글도 그렇다
+    gh·git·파일이 아닌 곳으로 가는 글(Invoke-RestMethod, curl.exe, 다른 프로그램의 인자), Set-Alias로 지은 다른 이름
+  - 놓치는 꼴: 닫는 백틱이 없고 낱말 목록에도 없는 `n…·`t…은 줄바꿈·탭으로 본다. `n이라는 표기 자체를 설명하는 글도 그렇다.
+    `tokio $v`을 처럼 목록에 없는 `n…·`t… 낱말이 $변수로 끝나고 한글·괄호가 붙은 것, Add-Member로 넣은 글.
+    식 가운데의 값에 붙여 쓴 #(5# 주석, 2>&1# 주석, ${a}# 주석)은 주석인데 글자로 읽는다
   - 지나치게 막는 꼴: PowerShell 7에서는 멀쩡한 gh·git 인자의 `"와 `u{1F680}(어느 PowerShell이 돌지 알 수 없다),
-    보내기 전에 바른 글로 덮어쓴 변수
+    보내기 전에 바른 글로 덮어쓴 변수, 검색어·조건·요청 본문에 쓴 깨진 글(그 결과가 나가면 막는다), 같은 함수에 다른 인자로 넘긴
+    깨진 글, 줄바꿈·탭 뒤의 글이 우연히 코드 낱말이 되는 것(`numbers, `tar)
 
 주석과 히어스트링을 읽는 법
   #과 <#은 토큰이 시작하는 자리에서만 주석을 연다. 명령 첫머리, 공백(NBSP·폼 피드·세로 탭 포함)과 줄바꿈 뒤,
@@ -63,6 +68,7 @@ TOKEN_BREAK = " \t\r\n\f\v\u00a0;|{}()&,"   # 이 글자 뒤는 새 토큰의 �
 # 코드 자리의 상태: 토큰 첫머리 / 낱말 안 / 인자로 쓴 $변수 안 / 문장 첫머리의 $변수·[형식] 안
 START, WORD, EXPR, HEAD = range(4)
 FRESH = (START, HEAD)                       # 여기서만 #·<#·@"가 주석과 here-string을 연다. WORD와 EXPR에서는 낱말의 글자다
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "e": "\x1b"}
 
 # reason: damage·quotes·unterminated·incomplete, sink: 글이 나가는 자리(보여 줄 글), ticks: 근거가 된 백틱의 위치,
 # sample: (쓴 글, 들어가는 글)의 앞뒤 조각, indirect: 간접 실행에 넘긴 문자열 안에서 찾았는지
@@ -171,13 +177,20 @@ def _read_dq(text, body, opened, read, here_end=None):
 def _read_code(text, i, read, stop_at_paren=False):
     """코드 자리를 읽는다. stop_at_paren이면 짝이 맞는 닫는 괄호 다음 위치에서 멈춘다($( ) 안).
     state는 #이 주석을 여는지 정한다. cmd_pos는 문장 첫머리인지다:
-    거기서 [로 시작하는 토큰은 [형식](식)이고, 인자 자리의 [abc]는 따옴표 없는 낱말이다."""
+    거기서 [로 시작하는 토큰은 [형식](식)이고, 인자 자리의 [abc]는 따옴표 없는 낱말이다.
+    assigns는 지금 토큰 뒤의 =가 대입인지다. 문장의 첫 토큰이거나($a=, @{ a=) $변수·[형식]으로 시작한 문장(typed)이면 그렇다."""
     n = len(text)
     depth = 1
     state = START
     cmd_pos = True
+    called = typed = assigns = False
+    began = i                                  # 지금 토큰의 첫 글자
     while i < n:
         c = text[i]
+        if state == START and c != "=" and c not in TOKEN_BREAK:
+            if cmd_pos:
+                typed = c in "$[" and not called
+            assigns, began = cmd_pos or typed, i
         if c == "#":
             if state in FRESH:                 # 줄 끝까지 주석
                 m = _EOL.search(text, i)
@@ -201,7 +214,6 @@ def _read_code(text, i, read, stop_at_paren=False):
                 end += 2
             read.spans.append((i, end, "cm"))
             i = end
-            state = START
             continue
         if c == "@" and state in FRESH and i + 1 < n and (text[i + 1] in DQ or text[i + 1] in SQ):
             body = _here_body(text, i)
@@ -215,8 +227,7 @@ def _read_code(text, i, read, stop_at_paren=False):
                     read.spans.append((i, after, "sq"))
                     read.unterminated |= body_end == after
                     i = after
-                state = START                  # 닫는 표지 바로 뒤의 #은 주석이다
-                cmd_pos = False
+                cmd_pos = False                # state는 그대로라 닫는 표지 바로 뒤의 #은 주석이다
                 continue
         if c in SQ:                            # 낱말 안의 문자열이면 낱말이 이어지고, 토큰 첫머리면 문자열이
             body_end, after = _sq_end(text, i)  # 토큰이라 닫는 따옴표 뒤가 다시 첫머리다. 둘 다 state 그대로
@@ -257,18 +268,22 @@ def _read_code(text, i, read, stop_at_paren=False):
         if c in TOKEN_BREAK:
             state = START
             if c in "\r\n;|{(&":
-                cmd_pos = True
+                cmd_pos, called = True, c == "&"
             elif c in "),}":
                 cmd_pos = False
+        elif c == "=" and assigns:             # $h['a']=@', @{ a=@': 대입의 = 뒤는 새 문장처럼 읽는다
+            state, cmd_pos = START, True
+        elif c == ":" and text[began] == "-" and text[began + 1:i].isidentifier():
+            state = START                      # -Value:@'
         elif c == "]":
-            if state != WORD:                  # $a[0]·[int]을 닫는 ]. 낱말 안(a[1]#b)에서는 글자다
+            if state == EXPR:                  # 인자 자리의 $a[0]을 닫는 ]. 낱말 안(a[1]#b)에서는 글자다
                 state = START
         elif state == START:
             if c == "[":                       # 문장 첫머리나 ) ] 바로 뒤의 [는 식이고, 인자 자리의 [abc]는 낱말이다
                 state = HEAD if cmd_pos else EXPR if text[i - 1:i] in (")", "]") else WORD
             else:
                 state = WORD if c != "$" else HEAD if cmd_pos else EXPR
-            cmd_pos = c == "="                 # 홀로 선 =(대입) 뒤는 다시 문장 첫머리다
+            cmd_pos = False
         i += 1
     if stop_at_paren:
         read.unterminated = True
@@ -310,11 +325,12 @@ _CODE_WORD = re.compile("(?:" + "|".join("""
     tsc tsconfig tsx ttl tuple turbo type typeof types typescript typo
     """.split()) + ")(?![a-z0-9]|" + BT + "t)")        # 뒤에 `t가 오면 탭으로 나눈 표(`text`tsize)로 보고 뺀다
 _CONTRACTION = re.compile(r"(?i)(?<![a-z])(?:do|does|did|is|are|was|were|has|have|had|ca|wo|could|should|would|must|need|might)n$")
-_VAR_TAIL = re.compile(r"(?<!" + BT + r")\$(?:\w+:)?\w+$")      # "$name`_x", "$v`을": 백틱으로 변수 이름을 끊는 관용구
-_ESCAPABLE = frozenset("()[]{}<>|&;,@#%=!*?^~:\\" + SQ)           # 필요 없는데도 이스케이프하곤 하는 기호. 결과는 같다
-_CLOSING = frozenset(",;:!?)]}>*|" + SQ)                           # 코드 표기의 닫는 백틱 뒤에 올 만한 기호
+_VAR_TAIL = re.compile(r"(?<!" + BT + r")\$(?:\{[^{}\r\n]*\}|(?:\w+:)?\w+)$")      # "$name`_x", "$v`을": 백틱으로 변수 이름을 끊는 관용구
+_ESCAPABLE = frozenset("()[]{}<>|&;,@#%=!*?^~:\\._/+" + SQ)       # 필요 없는데도 이스케이프하곤 하는 기호. 결과는 같다
+_CLOSING = frozenset(",;:!?)]}>*|./+" + SQ)                        # 코드 표기의 닫는 백틱 뒤에 올 만한 기호
 _PAIRS = frozenset(("()", "[]", "{}", "<>"))
-_LITERAL = re.compile("[0abefnrtv](?![A-Za-z]|" + BT * 2 + r")|\s|$")   # 여는 표지가 아닌 ``: 만들어 낼 스크립트의 `t나 줄 이음
+_LITERAL = re.compile(r"(?:[0abefv](?![\w./-]|``)|[nrt](?![A-Za-z_]|``))|\s|$")   # 여는 표지가 아닌 ``: 만들어 낼 스크립트의 `t나 줄 이음
+_CLOSED = re.compile("[^" + BT + "\r\n]+" + BT * 2 + "(?!n(?![a-z])|r" + BT + "n)")   # 그래도 같은 줄에 닫는 ``가 있으면 연 것이다: ``v1.2``
 _PLAIN = frozenset("cdghijklmopqswxyzABCDEFGHIJKLMNOPQRSTUVWXYZ123456789.-/")   # 백틱이 사라질 뿐 제어 문자가 되지 않는다
 _SMALL = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
@@ -344,7 +360,7 @@ def _damage(text, start, end, ticks):
         k += 1
         c = text[p + 1] if p + 1 < end else ""
         nxt = text[p + 2] if p + 2 < end else ""
-        glued = p != escaped and _ascii_word(text[p - 1])
+        before = _ESCAPES.get(text[p - 1], text[p - 1]) if p == escaped else text[p - 1]
         escaped = p + 2
         if c == BT:                                    # ``: 백틱 글자 하나. 잇단 것은 한 묶음이다
             run = 1
@@ -358,10 +374,11 @@ def _damage(text, start, end, ticks):
                 hurt.append(p)
             elif opened:
                 opened = False
-            elif partner == "n" and glued and _ascii_word(after) or after == BT and then in ("n", "r", "t"):
+            elif partner == "n" and _ascii_word(before) and _ascii_word(after) or (
+                    after == BT and then in ("n", "r", "t") and _ascii_letter(text[escaped + 2:escaped + 3])):
                 hurt.append(p)                         # `npm test``n: 닫는 백틱과 `n이 붙어 ``이 됐다. ```text도 같다
             else:
-                opened = not _LITERAL.match(text, escaped, end)
+                opened = not _LITERAL.match(text, escaped, end) or _CLOSED.match(text, escaped, end) is not None
         elif c == "$":
             partner = partner or "$"
         elif c and c in DQ:
@@ -382,18 +399,26 @@ def _damage(text, start, end, ticks):
                 _VAR_TAIL.search(text, max(start, p - 80), p)):
             pass
         elif c in _ESCAPABLE or c == "-" and nxt == " ":       # "`- 항목"은 목록 표시를 이스케이프한 것이다
-            loose.append((p, c, partner))
+            loose.append((p, c, partner, before, nxt))
         else:                                          # 글자·한글·공백·줄바꿈·. - / 앞: 백틱이 사라지거나 제어 문자가 된다
             hurt.append(p)
     if loose:
-        rest = []                 # 짝이 맞는 괄호를 뺀 나머지 기호. 한 가지뿐이면 군더더기 이스케이프로 본다
-        for _, c, _ in loose:
-            if rest and rest[-1] + c in _PAIRS:
+        rest, opening, paired = [], set(), False      # 짝이 맞는 괄호를 뺀 나머지 기호, 그 가운데 코드 표기를 열 만한 것
+        for item in loose:
+            if rest and rest[-1][1] + item[1] in _PAIRS:
                 rest.pop()
             else:
-                rest.append(c)
-        if hurt or len(set(rest)) > 1 or rest and loose[0][2] and rest[0] in _CLOSING:
-            hurt = sorted(hurt + [p for p, _, _ in loose])
+                rest.append(item)
+        for _, c, partner, before, nxt in rest:       # `@types`, 처럼 여는 자리와 닫는 자리가 있으면 코드 표기고, 아니면 군더더기다
+            if not before.isspace() and not _ascii_word(nxt):
+                if c in opening:                      # `*굵게`*: 같은 기호로 여닫았다
+                    opening.remove(c)
+                    continue
+                paired |= bool(opening or partner and c in _CLOSING)
+            if not _ascii_word(before) and nxt.strip():
+                opening.add(c)
+        if hurt or paired:
+            hurt = sorted(hurt + [item[0] for item in loose])
     if (quotes == [start, end - 2]                               # "`"$path`"": 인자 전체를 감싼 따옴표는 제구실을 한다
             or not any(ch.isalpha() for ch in text[start:end])):       # ", `"": 글자가 없는 글은 이어 붙이는 부품이다
         quotes = []
@@ -418,8 +443,10 @@ _CONTROL = frozenset(("if", "elseif", "else", "foreach", "for", "while", "do", "
                       "trap", "function", "filter", "param", "begin", "process", "end", "class", "enum"))
 _DEFINES = frozenset(("function", "filter"))
 _REOPEN = frozenset(("else", "elseif", "catch", "finally", "until"))
-_CONSOLE = frozenset(("write-host", "write-output", "write", "echo", "write-warning", "write-verbose", "write-debug",
-                      "write-information", "write-error", "write-progress", "throw"))
+_SCREEN = frozenset(("write-host", "write-warning", "write-verbose", "write-debug", "write-information", "write-progress",
+                     "read-host"))
+_CONSOLE = _SCREEN | {"write-output", "write", "echo", "write-error", "throw"}
+_PASSES = _CONTROL | {"", "{", "foreach-object", "%", "write-output", "write", "echo", "return"}    # 글을 그대로 넘기는 마디
 _WRITERS = frozenset(("set-content", "add-content", "out-file", "tee-object", "export-csv", "export-clixml", "new-item",
                       "sc", "ac", "tee", "epcsv", "ni"))
 _POWERSHELLS = frozenset(("iex", "invoke-expression", "powershell", "powershell.exe", "pwsh", "pwsh.exe"))
@@ -429,14 +456,17 @@ _NATIVE_NAME = re.compile(r"(?:^|[^a-z])(?:gh|git)(?:$|[^a-z])|^(?:gh|git)(?:exe
 _NATIVE_WORD = re.compile(r"(?i)(?<![\w.$-])(?:gh|git)(?:\.exe|\.cmd)?(?![\w.:/\\-])")
 _POWERSHELL = re.compile(r"(?i)(?:[^\s]*[\\/])?(?:powershell|pwsh)(?:\.exe)?")
 _POWERSHELL_WORD = re.compile(r"(?i)(?<![\w.$-])(?:powershell|pwsh)(?:\.exe)?(?![\w.:/\\-])")
-_WRITER_WORD = re.compile(r"(?i)(?<![\w-])(?:(?:set|add)-content|out-file|tee-object|new-item)(?![\w-])|::(?:write|append)all")
-_WRITE_CALL = re.compile(r"(?i)::\s*(?:write|append)all(?:text|lines)(?:async)?(?=\s*\()")
+_WRITER_WORD = re.compile(r"(?i)(?<![\w-])(?:(?:set|add)-content|out-file|tee-object|new-item|export-csv)(?![\w-])"
+                          r"|::(?:write|append)all|(?<!\S)>{1,2}[ \t]*(?!\$null\b|nul\b|/dev/null\b)[^\s&>]")
+_WRITE_CALL = re.compile(r"(?i)::\s*(?:write|append)all(?:text|lines|bytes)(?:async)?(?=\s*\()")
 _STREAM = re.compile(r"(?i)streamwriter|createtext|appendtext")
 _STREAM_CALL = re.compile(r"(?i)(?<=[\w)\]])\.write(?:line)?(?:async)?(?=\s*\()")
 _REDIRECT = re.compile(r"(?i)(?<![0-9>=-])[1*]?>{1,2}(?![&>])[ \t]*(?!\$null\b|nul\b)(?=\S)")
 _SCRIPTBLOCK = re.compile(r"(?i)\[\s*(?:system\.management\.automation\.)?scriptblock\s*\]\s*::\s*create(?=\s*\()"
                           r"|\.\s*invokescript(?=\s*\()")
 _VALUE_FLAG = re.compile(r"(?i)(?<![\w-])-v(?:a(?:l(?:ue?)?)?)?(?![\w-])")
+_TEE_FLAG = re.compile(r"(?i)(?<![\w-])-v(?:a(?:r\w*)?)?(?![\w-])")            # Tee-Object -Variable은 파일을 쓰지 않는다
+_LABEL = re.compile(r"[ \t]*\{")                                               # switch의 갈래 이름: git { ... }
 
 _QUOTED = re.compile("@?[" + DQ + SQ + r"]\s*([^" + DQ + SQ + "\r\n]*)")      # & "경로", & @'...'@
 
@@ -446,22 +476,29 @@ _SPLAT = re.compile(r"(?<![\w)\]}" + _STR + r"])@([^\W\d]\w*)")
 _FILL = re.compile(r"(?i)\$" + _SCOPE + r"([^\W\d]\w*)(?:\.\w+)*\.(?:add|append|insert|push|enqueue|set)\w*")
 _DYNAMIC = re.compile(r"(?i)(?<![\w.$-])(?:set-variable|sv|new-variable|nv)(?![\w.-])"
                       r"|(?<![\w-])-(?:outvariable|ov|pipelinevariable|pv|variable)(?![\w-])")
+_SHARED = re.compile(r"(?i)\$\{?(?:script|global|env):")   # 함수 안에서 넣어도 밖에서 보이는 변수
+_MATCHES = re.compile(r"(?i)(?<![\w-])-(?:[ci]?match|regex)(?![\w-])")        # $Matches에 값을 넣는 문장
+_PARAM = re.compile(r"[(,\]]\s*\$(\w+)")
+_COMPARED = re.compile(r"(?i)(?:-[ci]?(?:(?:not)?(?:match|like|contains|in)|eq|ne|replace|split)|\[regex\])\s*\(?\s*" + _STR + "*$")
+_CARRIES = re.compile(r"(?i)(?:^|[^\w)]|(?<!\w)(?:format|join|concat|new|(?:add|append|insert|push|enqueue|set)\w*))$")   # ( 앞의 글
 _ITEM = frozenset(("_", "psitem"))                      # 바깥 파이프라인에서 온다: $a | ForEach-Object { git add $_ }
-_OUTSIDE = frozenset(("args", "input", "matches"))      # 어디서 온 값인지 문장만으로 알 수 없는 이름
+_OUTSIDE = _ITEM | {"args", "input", "psboundparameters"}    # 블록 밖에서 온다
 _AMBIENT = frozenset(("true", "false", "null", "pwd", "home", "lastexitcode", "psscriptroot", "pscommandpath", "host", "pid",
                       "error", "profile", "psversiontable", "ofs"))
 
 
 class _Stmt:
-    """문장 하나. opened는 이 문장이 든 괄호의 자리, cuts는 같은 깊이의 | 자리, body는 제어문의 첫 { 자리,
-    value는 대입문에서 = 다음 자리, name은 function이 정의하는 이름이다."""
-    __slots__ = ("start", "end", "cuts", "body", "value", "parent", "opened", "head", "control", "name")
+    """문장 하나. opened는 이 문장이 든 괄호의 자리, cuts는 같은 깊이의 | 자리, names는 | 로 나뉜 마디마다의 명령 이름,
+    body는 제어문의 { 자리, value는 대입문에서 = 다음 자리, name은 function이 정의하는 이름, home은 이 문장이 든 함수,
+    shared는 넣은 값이 그 함수 밖에서도 보이는지다."""
+    __slots__ = ("start", "end", "cuts", "names", "body", "value", "parent", "opened", "head", "control", "name", "home", "shared")
 
     def __init__(self, start, parent, opened, head):
         self.start, self.parent, self.opened, self.head = start, parent, opened, head
         self.end = self.body = self.value = self.name = None
-        self.cuts = []
+        self.cuts, self.names, self.shared = [], {}, False
         self.control = head in _CONTROL
+        self.home = parent if parent is None or parent.head in _DEFINES else parent.home
 
     def scope(self):
         """값을 넣는 문장으로 볼 범위. 제어문은 조건 부분만이다(본문은 따로 문장이다)."""
@@ -478,9 +515,10 @@ def _goes_on(prev, command):
 
 
 def _structure(code):
-    """코드 보기를 문장으로 나눈다. (문장들, 글이 나가는 자리들, 변수마다 값을 넣은 문장들, 명령마다 부른 문장들)을 돌려준다.
-    자리는 (위치, 종류, 문장)이고 종류는 native·file·powershell·runner·call이다. call은 & "경로"·& $변수·& (식)이다."""
-    stmts, sinks, fills, calls = [], [], {}, {}
+    """코드 보기를 문장으로 나눈다. (문장들, 글이 나가는 자리들, 변수마다 값을 넣은 문장들, 명령마다 부른 (위치, 문장)들,
+    여는 괄호마다 닫힌 자리)를 돌려준다. 글이 나가는 자리는 (위치, 종류, 문장)이고 종류는 native·file·powershell·runner·call이다.
+    call은 & "경로"·& $변수·& (식)이다."""
+    stmts, sinks, fills, calls, closes = [], [], {}, {}, {}
     stack = []
     closer, in_hash, opened = "", False, -1     # 지금 괄호: 닫는 글자, @{ } 안인지, 여는 자리
     cur = last = None                           # 지금 문장, 바로 앞에서 끝난 문장
@@ -503,9 +541,10 @@ def _structure(code):
                 continue
             if cur is not None:
                 cur.end = pos
+            closes[opened] = m.end()
             closer, in_hash, opened, cur, last, name, command = stack.pop()
             prev, fresh = tok, False
-            if tok == "}" and cur.control:
+            if cur.control if tok == "}" else cur.head == "param":     # 본문이나 매개변수 목록이 끝나면 문장도 끝난다
                 cur.end, last, cur = m.end(), cur, None
             continue
         word = tok.lower()
@@ -526,23 +565,26 @@ def _structure(code):
             prev, fresh = tok, True
             continue
         called = fresh and prev in ("&", ".")
-        if fresh and tok not in ("&", "."):
+        if fresh:
             command = called or not (c in "$([{@!+-" or c == _STR or c.isdigit() or in_hash and cur.value is None)
             name = word if command else ""
-            calls.setdefault(name, []).append(cur)
+            cur.names[len(cur.cuts)] = name
+            calls.setdefault(name, []).append((pos, cur))
         elif cur.head in _DEFINES and cur.name is None:
             cur.name = word.rpartition(":")[2]
         if called and (c in "$(" or c == _STR):
             sinks.append((pos, "call", cur))
-        elif command and name not in _CONSOLE:
+        elif command and name not in _CONSOLE and word != cur.name:
             passed = name == word or "-" not in name          # 이름으로 부른 명령이거나, sudo gh처럼 다른 프로그램이 부르는 명령
-            kind = ("native" if passed and _NATIVE.fullmatch(tok) else "powershell" if passed and word in _POWERSHELLS
-                    else "" if name != word else "file" if word in _WRITERS else "runner" if word in _RUNNERS else "")
+            native = passed and _NATIVE.fullmatch(tok) and not _LABEL.match(code, m.end())
+            kind = ("native" if native else "powershell" if passed and word in _POWERSHELLS else "" if name != word
+                    else "file" if word.rpartition("\\")[2] in _WRITERS else "runner" if word in _RUNNERS else "")
             if kind:
                 sinks.append((pos, kind, cur))
         filled = _FILL.fullmatch(tok)
-        if filled:
+        if filled:                                            # 메서드로 채운 것은 함수 밖에서도 같은 물건이다
             fills.setdefault(filled[1].lower(), []).append(cur)
+            cur.shared = True
         if tok in ("(", "{"):
             if tok == "{":
                 cur.body = pos
@@ -555,13 +597,10 @@ def _structure(code):
     for stmt in [cur] + [frame[3] for frame in stack]:
         if stmt is not None:
             stmt.end = len(code)
-    return stmts, sinks, fills, calls
+    return stmts, sinks, fills, calls, closes
 
 
 # ---- 4. 판정 ------------------------------------------------------------------------------------------
-
-_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "e": "\x1b"}
-
 
 def _within(ticks, start, end):
     return ticks[bisect_left(ticks, start):bisect_left(ticks, end)]
@@ -605,20 +644,25 @@ class _Judge:
         self.read = read = _Read()
         _read_code(text, 0, read)
         self.hurt = [p for p in read.bare if _bare_damage(text, p)]
-        self.quotes = []
+        self.quotes, self.opens = [], {}                # `"의 자리들과, 저마다 든 글의 시작
         for start, end, ticks in read.strings:
             if ticks:
                 hurt, quotes = _damage(text, start, end, ticks)
                 self.hurt += hurt
                 self.quotes += quotes
+                self.opens.update(dict.fromkeys(quotes, start))
         self.hurt.sort()
         self.quotes.sort()
         self._everywhere = None
 
+    def tick(self):
+        if time.process_time() > self.deadline:
+            raise _OutOfTime
+
     def problem(self, pos, ticks, reason=None):
         """pos는 글이 나가는 자리다. 안내문에 쓸 '쓴 글 → 들어가는 글'도 여기서 만든다."""
         text = self.text
-        ticks = _only(ticks, self.hurt) or ticks
+        ticks = _only(ticks, self.hurt + self.quotes) or ticks
         if reason is None:
             reason = "damage" if _only(ticks, self.hurt) else "quotes"
         shown = re.match(r"[^\r\n;|" + DQ + SQ + BT + "]{1,60}", text[pos:].lstrip(DQ + SQ))
@@ -627,13 +671,9 @@ class _Judge:
             if start <= ticks[0] < end:
                 value, where = _value(text, start, end, own)
                 left, right = max(start, ticks[0] - 20), min(end, ticks[0] + 40)
+                left -= left - 1 in own                    # 이스케이프 한가운데서 자르지 않는다
                 sample = (text[left:right], value[bisect_left(where, left):bisect_left(where, right)])
         return Problem(reason, " ".join(shown.group().split()[:4]) if shown else "gh/git", ticks, sample, False)
-
-    def names(self, start, end):
-        found = {(m[1] or m[2]).strip().lower() for m in _VAR.finditer(self.view, start, end)}
-        found.update(m[1].lower() for m in _SPLAT.finditer(self.code, start, end))
-        return found - _AMBIENT
 
     def innermost(self, pos):
         """pos가 든 가장 안쪽 문장. 문장은 시작 순서로 늘어서 있고, 겹치면 한쪽이 다른 쪽을 품는다."""
@@ -643,34 +683,117 @@ class _Judge:
             stmt = stmt.parent
         return stmt
 
-    def reach(self, start, end, stmt, seen):
-        """문장 stmt의 [start, end)에서 쓰는 변수에 값을 넣은 문장들을 거슬러 따라간다. seen은 이미 본 이름과 문장이다.
-        (문장 범위들, 새로 만난 이름들)을 돌려준다."""
-        met, ranges, todo = set(), [], [(start, end, stmt)]
+    def carries(self, pos, sink, strict):
+        """pos의 글이 sink까지 이어지는지. 화면에 쓰는 문장의 글은 이어지지 않는다. strict면 값 그대로 이어지는 글만 친다:
+        다른 명령이나 메서드의 인자, 견주는 말(-match "글")은 값을 찾는 데 쓰일 뿐이다."""
+        start = self.opens.get(pos, pos)
+        if strict and _COMPARED.search(self.code, max(0, start - 40), start):
+            return False
+        stmt = self.innermost(pos)
+        while stmt is not None:
+            k = bisect_right(stmt.cuts, pos)
+            passes = not strict or stmt.names.get(k) in _PASSES or stmt.names.get(k) in self.defined
+            if stmt.start <= sink < stmt.end:
+                return passes or bisect_right(stmt.cuts, sink) == k
+            if not passes or stmt.names.get(len(stmt.cuts)) in _SCREEN:
+                return False
+            pos = stmt.opened
+            if strict and self.code[pos:pos + 1] == "(" and not _CARRIES.search(self.code, max(0, pos - 40), pos):
+                return False
+            stmt = stmt.parent
+        return True
+
+    def evidence(self, pool, scopes, sink, strict=False):
+        return sorted({p for scope in scopes for p in _within(pool, *scope[:2]) if self.carries(p, sink, strict)})
+
+    def names(self, start, end, sink=None, strict=False):
+        """[start, end)에서 쓰는 변수 이름. sink를 주면 거기로 이어지는 자리의 것만이다."""
+        self.tick()
+        found = set()
+        for pattern, view in ((_VAR, self.view), (_SPLAT, self.code)):
+            for m in pattern.finditer(view, start, end):
+                name = (m[1] or m[2]).strip().lower()
+                if name not in found and (sink is None or self.carries(m.start(), sink, strict)):
+                    found.add(name)
+        return found - _AMBIENT
+
+    def callers(self, owner, opened, name, seen):
+        """문장 owner의 opened에서 열린 블록에 값을 넘기는 자리들. 함수면 그것을 부른 문장이고, 아니면 블록 앞뒤의 글과
+        그 블록을 담은 변수를 쓰는 문장이다($f = { param($m) ... }; & $f "글")."""
+        if owner.head in _DEFINES:
+            return [stmt.scope() + (stmt,) for _, stmt in self.calls.get(owner.name, ())]
+        found = [(owner.start, opened, owner)]
+        if name not in _ITEM:
+            found.append((self.closes.get(opened, owner.end), owner.end, owner))
+            held = self.names(owner.start, owner.value) if owner.value is not None else ()
+            users = [self.innermost(m.start()) for m in _VAR.finditer(self.view) if held and (m[1] or m[2]).strip().lower() in held]
+            users = [stmt for stmt in users if stmt is not None and stmt is not owner]
+            found += [stmt.scope() + (stmt,) for stmt in users]
+            seen.update((block, -1, stmt.home) for block in held for stmt in users)     # $f는 부르는 말이지 넘기는 글이 아니다
+        return found
+
+    def sources(self, name, stmt, seen):
+        """stmt에서 쓰는 이름에 값을 넣는 자리들 가운데 아직 보지 않은 것(seen에 적는다). $_·$args는 블록 밖에서,
+        매개변수는 함수를 부른 문장에서 오고, 그 밖의 이름은 거기서 보이는 대입문에서 온다."""
+        found, inner, low, high = [], stmt, -1, len(self.text)
+        while inner.parent is not None:
+            owner, opened = inner.parent, inner.opened
+            binds = (opened, name) in self.params
+            if name in _OUTSIDE and self.code[opened] == "{" and self.code[opened - 1:opened] != "@":
+                piped = owner.head == "switch" or bool(owner.cuts) and owner.cuts[0] < opened
+                binds = owner.head in _DEFINES or (piped if name in _ITEM else not owner.control)
+            if binds:
+                key = owner.name or opened, name in _ITEM
+                if key not in seen:
+                    seen.add(key)
+                    seen.add((owner.name, "()"))           # 부른 문장은 인자를 보려고 따라간다. 돌려주는 글은 상관없다
+                    found = self.callers(owner, opened, name, seen)
+                if name not in _OUTSIDE:
+                    low, high = owner.start, owner.end
+                break
+            inner = owner
+        key = name, low, stmt.home
+        if key not in seen:
+            seen.add(key)
+            for fill in self.fills.get(name, ()):
+                if low <= fill.start < high and (
+                        fill.shared or fill.home is None or fill.home.start <= stmt.start < fill.home.end):
+                    found.append(fill.scope() + (fill,))
+        return found
+
+    def outputs(self, name):
+        """함수 name이 돌려주는 글이 든 자리들: 본문과 그 안의 조건문·반복문 본문에서 대입문이 아닌 문장."""
+        found = []
+        for owner in self.defined[name]:
+            inside = {owner}
+            for stmt in self.stmts[bisect_right(self.starts, owner.body):bisect_left(self.starts, owner.end)]:
+                if stmt.parent in inside and stmt.value is None and stmt.head not in _DEFINES and self.code[stmt.opened] == "{":
+                    if stmt.control:
+                        inside.add(stmt)
+                    else:
+                        found.append(stmt.scope() + (stmt,))
+        return found
+
+    def reach(self, start, end, stmt, sink, seen, strict=False):
+        """문장 stmt의 [start, end)에서 쓰는 변수와 함수의 값이 온 자리를 거슬러 따라간다. seen은 앞에서 이미 본 것들이다.
+        (자리들, 값을 넣은 문장이 없는 이름을 만났는지)를 돌려준다."""
+        ranges, unknown, todo = [], False, [(start, end, stmt)]
         while todo:
-            if time.process_time() > self.deadline:
-                raise _OutOfTime
             start, end, stmt = todo.pop()
-            for name in self.names(start, end):
-                found = []
-                if name in _ITEM:
-                    inner = stmt
-                    while inner.parent is not None:
-                        found.append((inner.parent.start, inner.opened, inner.parent))
-                        inner = inner.parent
-                elif name not in seen:
-                    seen.add(name)
-                    met.add(name)
-                    found = [filler.scope() + (filler,) for filler in self.fills.get(name, ())]
-                for item in found:
-                    if item not in seen:
-                        seen.add(item)
-                        ranges.append(item[:2])
-                        todo.append(item)
-        return ranges, met
+            found = []
+            for name in self.names(start, end, sink, strict):
+                unknown |= name not in self.fills and name[:4] != "env:"
+                found += self.sources(name, stmt, seen)
+            for pos, name in self.uses[bisect_left(self.uses, (start,)):bisect_left(self.uses, (end,))]:
+                if (name, "()") not in seen and self.carries(pos, sink, strict):
+                    seen.add((name, "()"))
+                    found += self.outputs(name)
+            ranges += found
+            todo += found
+        return ranges, unknown
 
     def everywhere(self):
-        """흐름을 문장으로 따라갈 수 없을 때 보는 백틱. 화면에만 쓰는 문장의 것은 뺀다."""
+        """흐름을 문장으로 따라갈 수 없을 때(Set-Variable) 보는 백틱. 화면에만 쓰는 문장의 것은 뺀다."""
         if self._everywhere is None:
             self._everywhere = []
             for p in self.hurt:
@@ -681,24 +804,28 @@ class _Judge:
 
     def callee(self, pos, stmt, end):
         """& 뒤의 문자열·변수·식이 가리키는 프로그램의 종류: native·powershell·''."""
-        text = self.text
+        text, variable = self.text, _VAR.match(self.code, pos)
         if self.code[pos] == _STR:
-            path = _QUOTED.match(text, pos, min(end, pos + 300))[1].strip().replace(" ", "_")
-            return "native" if _NATIVE.fullmatch(path) else "powershell" if _POWERSHELL.fullmatch(path) else ""
+            quoted = _QUOTED.match(text, pos, min(end, pos + 300))
+            path = quoted[1].strip().replace(" ", "_") if quoted else ""
+            variable = _VAR.fullmatch(path)
+            if not variable:
+                return "native" if _NATIVE.fullmatch(path) else "powershell" if _POWERSHELL.fullmatch(path) else ""
         if self.code[pos] == "(":
             k = bisect_right(self.starts, pos)          # 괄호 안의 첫 문장
-            scopes = [stmt.scope() for stmt in self.stmts[k:k + 1]]
+            scopes = [inner.scope() for inner in self.stmts[k:k + 1]]
         else:
-            m = _VAR.match(self.code, pos)
-            name = (m[1] or m[2]).lower() if m else ""
+            name = (variable[1] or variable[2]).lower() if variable else ""
             if _NATIVE_NAME.search(name):
                 return "native"
-            scopes = [stmt.scope() for stmt in self.fills.get(name, ())]
-        if any(_NATIVE_WORD.search(text, *scope) for scope in scopes):
-            return "native"
-        return "powershell" if any(_POWERSHELL_WORD.search(text, *scope) for scope in scopes) else ""
+            scopes = self.sources(name, stmt, set())
+        for pattern, kind in ((_NATIVE_WORD, "native"), (_POWERSHELL_WORD, "powershell")):
+            for scope in scopes:
+                if any(m.start() not in self.heads for m in pattern.finditer(text, *scope[:2])):    # { git add a }를 담은 변수는 아니다
+                    return kind
+        return ""
 
-    def reread(self, ranges, pos):
+    def reread(self, ranges):
         """간접 실행에 넘긴 문자열을 코드로 한 번 더 읽는다."""
         for start, end in ranges:
             for pool in (self.read.strings, self.read.literals):
@@ -706,18 +833,37 @@ class _Judge:
                     body, stop, extra = pool[k]
                     if body >= end:
                         break
-                    if pool is self.read.strings:
-                        own = _within(self.hurt, body, stop)
-                        if own and (_NATIVE_WORD.search(self.text, body, stop) or _WRITER_WORD.search(self.text, body, stop)):
-                            return self.problem(pos, own)
-                        value, where = _value(self.text, body, stop, extra)
-                    else:
-                        value, where = _literal(self.text, body, stop, extra)
+                    value, where = (_value if pool is self.read.strings else _literal)(self.text, body, stop, extra)
                     found = _find(value, self.level + 1, self.deadline)
                     if found:
-                        ticks = [where[p] for p in found.ticks]
-                        return found._replace(ticks=ticks, indirect=True)
+                        return found._replace(ticks=[where[p] for p in found.ticks], indirect=True)
         return None
+
+    def prepare(self):
+        """문장을 나누고, 이름마다 값을 넣은 문장과 함수의 매개변수를 모은다. 글이 나가는 자리들을 돌려준다."""
+        self.code, self.view = _views(self.text, self.read)
+        self.stmts, sinks, self.fills, self.calls, self.closes = _structure(self.code)
+        self.starts = [stmt.start for stmt in self.stmts]
+        self.params, self.defined = set(), {}
+        for stmt in self.stmts:
+            if stmt.value is not None:
+                stmt.shared |= _SHARED.search(self.view, stmt.start, stmt.value) is not None
+                for name in self.names(stmt.start, stmt.value):
+                    self.fills.setdefault(name, []).append(stmt)
+            if stmt.head in _DEFINES and stmt.body is not None:
+                self.defined.setdefault(stmt.name, []).append(stmt)
+                self.params.update((stmt.body, m[1].lower()) for m in _PARAM.finditer(self.code, stmt.start, stmt.body))
+            elif stmt.head == "param":
+                self.params.update((stmt.opened, m[1].lower()) for m in _PARAM.finditer(self.code, stmt.start, stmt.end))
+        self.uses = sorted((pos, name) for name in self.defined for pos, _ in self.calls.get(name, ()))
+        self.fills.setdefault("matches", []).extend(self.innermost(m.start()) for m in _MATCHES.finditer(self.code))
+        patterns = [(_WRITE_CALL, "file"), (_REDIRECT, "file"), (_SCRIPTBLOCK, "powershell")]
+        if _STREAM.search(self.code):
+            patterns.append((_STREAM_CALL, "file"))
+        for pattern, kind in patterns:
+            sinks += [(m.start(), kind, self.innermost(m.start())) for m in pattern.finditer(self.code)]
+        self.heads = {pos for pos, _, _ in sinks}
+        return sorted(sinks, key=lambda sink: sink[0])
 
     def run(self):
         text, read = self.text, self.read
@@ -725,70 +871,47 @@ class _Judge:
             live = read.live()
             m = _NATIVE_WORD.search(text) or _WRITER_WORD.search(text)
             return self.problem(m.start(), live, "unterminated") if live and m else None
-        self.code, self.view = _views(text, read)
-        self.stmts, sinks, self.fills, called = _structure(self.code)
-        self.starts = [stmt.start for stmt in self.stmts]
-        for stmt in self.stmts:
-            if stmt.value is not None:
-                for name in self.names(stmt.start, stmt.value):
-                    self.fills.setdefault(name, []).append(stmt)
-        patterns = [(_WRITE_CALL, "file"), (_REDIRECT, "file"), (_SCRIPTBLOCK, "powershell")]
-        if _STREAM.search(self.code):
-            patterns.append((_STREAM_CALL, "file"))
-        for pattern, kind in patterns:
-            sinks += [(m.start(), kind, self.innermost(m.start())) for m in pattern.finditer(self.code)]
-        params, passed = set(_OUTSIDE), set()
-        for stmt in self.stmts:
-            if stmt.head in _DEFINES or stmt.head == "param":         # 함수의 매개변수에는 그 함수를 부른 문장이 값을 넣는다
-                owner = stmt if stmt.head in _DEFINES else stmt.parent
-                for name in self.names(*stmt.scope()):
-                    if owner is None or not owner.name:
-                        params.add(name)
-                    elif (owner.name, name) not in passed:
-                        passed.add((owner.name, name))
-                        self.fills.setdefault(name, []).extend(called.get(owner.name, ()))
+        sinks = self.prepare()
         dynamic = _DYNAMIC.search(self.code) is not None
-        plain, strict = set(), set()       # 앞선 자리에서 이미 지나온 이름과 문장(깨진 글만 본 것, `"까지 본 것)
-        upstream = {}                      # 문장마다 파이프 앞쪽을 어디까지 보았는지
-        for pos, kind, stmt in sorted((s for s in sinks if s[2] is not None), key=lambda s: s[0]):
-            begin = stmt.value if stmt.value is not None and stmt.value <= pos else stmt.start
+        plain, strict = set(), set()       # 앞선 자리에서 이미 지나온 이름과 문장(깨진 글을 찾을 때, `"를 찾을 때)
+        traced = {}                        # 문장마다 어디까지 거슬러 보았는지
+        for pos, kind, stmt in sinks:
+            self.tick()
+            begin = stmt.start if stmt.value is None else stmt.value
             k = bisect_right(stmt.cuts, pos)
             here = max(begin, stmt.cuts[k - 1]) if k else begin          # 자리가 든 마디의 첫머리
             end = stmt.cuts[k] if k < len(stmt.cuts) else stmt.end       # 그 마디의 끝. 파이프 앞쪽 글은 begin부터다
             if kind == "call":
                 kind = self.callee(pos, stmt, end)
-                if not kind:
+            if kind == "file":
+                word = self.code[pos:pos + 12].split()[0].lower()
+                if word in ("new-item", "ni") and not _VALUE_FLAG.search(self.code, here, end) or (
+                        word in ("tee-object", "tee") and _TEE_FLAG.search(self.code, here, end)):
                     continue
-            if kind == "file" and stmt.head in ("new-item", "ni") and not _VALUE_FLAG.search(self.code, here, end):
-                continue
             if kind == "runner" and _POWERSHELL_WORD.search(text, begin, end):
                 kind = "powershell"
             if kind == "powershell":
-                ranges, _ = self.reach(begin, end, stmt, set())
-                found = self.reread([(begin, end)] + ranges, pos)
+                scopes = [(begin, end)] + [scope[:2] for scope in self.reach(begin, end, stmt, pos, set())[0]]
+                sends = any(_NATIVE_WORD.search(text, *scope) or _WRITER_WORD.search(text, *scope) for scope in scopes)
+                found = self.evidence(self.hurt, scopes, pos) if sends else []
+                found = self.problem(pos, found) if found else self.reread(scopes)
                 if found:
                     return found
-                continue
-            if not self.hurt and not self.quotes:
+            if kind not in ("native", "file", "runner") or not self.hurt and not self.quotes:
                 continue
             if kind == "runner" and not (_NATIVE_WORD.search(text, begin, end) or _WRITER_WORD.search(text, begin, end)):
                 continue
-            native = kind == "native"
-            found = _within(self.hurt, begin, end) or native and _within(self.quotes, here, end)
+            found = self.evidence(self.hurt, [(begin, end)], pos)
+            if kind == "native" and not found:
+                found = self.evidence(self.quotes, [(here, end)], pos, True)
+            if not found:
+                ranges, unknown = self.reach(traced.get(stmt, begin), end, stmt, pos, plain)
+                traced[stmt] = end
+                found = self.evidence(self.hurt, ranges, pos) or dynamic and unknown and self.everywhere()
+                if kind == "native" and self.quotes and not found:
+                    found = self.evidence(self.quotes, self.reach(here, end, stmt, pos, strict, True)[0], pos, True)
             if found:
                 return self.problem(pos, found)
-            ranges, met = self.reach(here, end, stmt, strict if native else plain)
-            pools = (self.hurt, self.quotes) if native else (self.hurt,)
-            found = [p for scope in ranges for pool in pools for p in _within(pool, *scope)]
-            if here > begin:
-                ranges, more = self.reach(upstream.get(stmt, begin), here, stmt, plain)
-                upstream[stmt] = here
-                met |= more
-                found += [p for scope in ranges for p in _within(self.hurt, *scope)]
-            if not found and (met & params or dynamic and any(n not in self.fills and n[:4] != "env:" for n in met)):
-                found = self.everywhere()
-            if found:
-                return self.problem(pos, sorted(set(found)))
         return None
 
 

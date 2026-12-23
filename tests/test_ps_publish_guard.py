@@ -60,10 +60,14 @@ EVIDENCE = (
     "Ask Don¬n- next",
     # ``: 백틱 글자
     "use ¬¨x¬¨ now", "¬¨npm¬¨ and ¬¨test¬¨", "¬¨a¬¨ ¬¨n¬¨ now", "use ¬¨x¤¨n", "use ¬¨x¤¨n- y", "use ¬¨x¬¨next", "use ¬¨x¤¨r¬n", "¬nuclear_¤¨next",
+    "to ¬¨v0.4.0¬¨¬n- Fix", "to ¬¨0.4.0¬¨¬n- x", "Run ¬¨e2e¬¨¬n¬nMore", "- ¬¨a11y/index.ts¬¨¬n- b", "to ¬¨n_items¬¨¬n- b", "Set ¬¨n = 5¬¨¬n¬nNext",
+    "Bump (¬¨v1.2¬¨), run ¬¨npm test¬¨¬n- done", "¬¨t = 1¬¨, then ¬¨npm test¬¨¬n", "to ¬¨v0.4.0¤¨n- Fix", "to ¬¨n_items¤¨n- b", "'x¬¨n' + 'y¬¨n'",
+    "'a¬¨t' + 'b¬¨n'", "¬¨\nto ¬¨npm test¬¨¬n",
     "¬¨¬¨¬¨n next", "¬¨¬¨¬¨bash¬nmake¬n¤¨¬¨nThat", "¬¨¬¨code¬¨¬¨ x", "¤npm test¤¨next", "¬nuclear test¤¨next", "¬nuclear test ¬¨next¬¨ x",
     "¤¨¤text¬n", "¤¨¤rust¬n", "¤¨¬nim¬n", "job:¬¨t¬$name¬¨n", "copy ¬¨\n  to ¬¨n", "a ¬¨ b ¬¨n",
     "¬¨a¬¨, ¬¨n¬¨ now", "use ¬¨x¤¨n and ¬¨y¤¨n", "¬nuse this:¬n¬¨next¬¨ b", "¬nuse the mark x¬¨.", "¬nuclear ¬$x test¤¨next",
     "¬¨¬¨¬¨¬¨n next", "¬¨¬¨¬¨bash¬nmake¬n¬¨¬¨¬¨¬nThat",
+    "¬¨t = 1¬¨, then ¬¨n¬¨ now", "¬nmake¬n¬¨¬¨¬¨¬n¬nuse ¬¨x¤¨n", "¤¨¬ts¬n",
     # `$
     "costs ¬$5", "¬$HOME is", "use ¬$HOME¤ here", "set ¬$A¤, ¬$B¤, now",
     # 이스케이프뿐인 글은 일부러 쓴 구분자다
@@ -77,8 +81,12 @@ EVIDENCE = (
     "$name¤→ next",
     # 결과가 같은 군더더기 이스케이프
     "issue ¬#12", "a¬, b¬, c", "¬[x¬]", "¬(a¬) ¬[b¬]", "¬{¬(a¬)¬}", "¬@¬{ a = 1 ¬}", "50¬% off", "it¬'s", "¬- one¬n¬- two", "C:¬\\x",
-    "¤@types¤, b", "¤(x¤, y", "¤#id¤ and ¤! y", "¬nano¤, vim", "¬nano¤) x", "¤<b¤> ¤, ¤#x",
+    "¤@types¤, b", "¤(x¤, y", "¤#id¤ and ¤! y", "¬nano¤, vim", "¬nano¤) x", "¬<b¬> ¬, ¬#x",
     "¤@types¤ b", "pass ¤-Force now", "¬nsee ¬[x¬]", "¬nmail me¬@b.co",
+    "¬*bold¬* and 50¬% off", "¬nabout 50¬% off", "¬* one¬n¬* two 50¬% off", "a¤,b, set ¬$x¤, y", "${v}¬_rc¬, next",
+    "Fix ¬#12, cc ¬@bob", "100¬% done ¬& tested", "subject¬nbody isn¬'t bad", "x/issues¬?state=open¬&per_page=5", "repos/$repo¬?state=all¬&per_page=5",
+    "¬'quoted¬' and ¬#3", "5 ¬> 3 ¬&¬& x", "¬nline¬n¬, x", "foo¬.bar", "a/b¬+is:open¬&page=5", "a ¬* b ¬_ c", "¬*bold¬* and ¬~x¬~",
+    "${v}¬_rc", "${v}¬-rc", "¬tasks¤. Then", "¬tasks¤/¤notes¤ x", "use ¤.env¤, x", "gh pr list ¬¨¬n  --limit 5", "¤*.ts¤, ¤*.js¤, ok", "(¤~/.bashrc¤) x", "use ¤@¤, now", "¬(a¬), ¬#3", "¤#id¤: b ¤& c",
 )
 
 # 큰따옴표로 감싼 인자를 gh·git에 넘길 때만 문제가 되는 `" (Windows PowerShell 5.1)
@@ -115,6 +123,7 @@ BLOCK = {
     "bare-code-word": "gh pr comment 1 -b ¤npm",
     "bare-run": "gh pr comment 1 -b x¤run",
     "bare-r-before-the-next-flag": "gh pr comment 1 -b ¤rm -R o/r",
+    "bare-run-after-console-text": "Write-Host \"a ¬b¬ c\"; gh pr comment 1 -b x¤run",
     "smart-quotes": "gh release create v1 --notes “use ¤x¤ now”",
     "both-title-and-body": "gh pr create --title \"a ¤x¤ b\" --body \"c ¤y¤ d\"",
     # 부르는 법
@@ -130,6 +139,9 @@ BLOCK = {
     "call-expression": "& (Get-Command gh).Source pr comment 1 -b \"x ¤y¤ z\"",
     "call-braced-variable": "& ${ghExe} pr comment 1 -b \"x ¤y¤ z\"",
     "call-variable-wrapper": "& $sudo git commit -m \"x ¤y¤ z\"",
+    "call-quoted-variable": "$gh = \"C:\\Program Files\\GitHub CLI\\gh.exe\"; & \"$gh\" pr create --title t --body \"run ¤npm test¤ first\"",
+    "call-quoted-variable-value": "$tool = 'C:/bin/git.exe'; & \"${tool}\" commit -m \"x ¤y¤ z\"",
+    "call-parameter": "function Invoke-Tool($exe, $text) { & $exe pr comment 1 -b $text }\nInvoke-Tool gh \"x ¤y¤ z\"",
     "call-here-string-bracket-word": "& @'\ngit\n'@ [x]#1 commit -m \"x ¤y¤ z\"",
     "two-damaged-texts": "git commit -m \"a ¤x¤ b\"; Add-Content a.md \"c ¬y¬ d\"",
     "wrapped": "sudo git commit -m \"x ¤y¤ z\"",
@@ -177,6 +189,7 @@ BLOCK = {
     "cr-here-string": "$n = @\"\r5\" wide, use ¤x¤ now\r\"@\rgh release create v1 --notes $n",
     "crlf-here-string": "$n = @\"\r\nUse ¤x¤.\r\n\"@\r\ngh release create v1 --notes $n",
     "here-string-last-line": "git commit -m @\"\nuse ¤x¤\n\"@",
+    "here-string-last-line-variable": "git commit -m @\"\nrun ¤build $x¤\n\"@",
     "curly-here-string": "$n = @\"\nuse ¤x¤ now\n”@\ngh release create v1 --notes $n",
     "stdin": "\"fix ¤x¤ now\" | git commit -F -",
     "stdin-here-string": "@\"\nfix ¤x¤ now\n\"@ | git commit -F -",
@@ -187,6 +200,7 @@ BLOCK = {
     "pipe-from-new-item": "New-Item a.md | gh pr comment 1 -b \"use ¤x¤ now\"",
     "stdin-trailing-pipe": "\"use ¤x¤ now\" |\n  gh pr comment 1 -F -",
     "stdin-two-steps": "\"use ¤x¤ now\" | Out-String | gh pr comment 1 -F -",
+    "here-string-in-an-index": "$h=@{}\n$h['body']=@'\nIt's ¬x¬ ok\n'@\ngh pr comment 1 -b \"$($h['body']) and ¤y¤ now\"",
     # 파일
     "set-content": "Set-Content notes.md \"use ¤x¤ now\"",
     "set-content-pipe": "\"use ¤x¤ now\" | Set-Content notes.md; gh release create v1 -F notes.md",
@@ -210,6 +224,11 @@ BLOCK = {
     "redirect-subexpression": "$(\"use ¤x¤ now\") > a.md",
     "redirect-after-subexpression": "\"$(Get-Date) use ¤x¤ now\" > a.md",
     "export-csv": "[pscustomobject]@{ a = \"use ¤x¤ now\" } | Export-Csv a.csv",
+    "write-all-bytes": "[IO.File]::WriteAllBytes('a.md', [Text.Encoding]::UTF8.GetBytes(\"use ¤x¤ now\"))",
+    "module-qualified": "Microsoft.PowerShell.Management\\Set-Content a.md \"use ¤x¤ now\"",
+    "console-to-file": "Write-Host \"use ¤x¤ now\" *> a.md",
+    "warning-to-file": "Write-Warning \"use ¤x¤ now\" 3>&1 | Out-File a.md",
+    "tee-variable-to-file": "\"use ¤x¤ now\" | Tee-Object -Variable v | Set-Content a.md",
     # 변수를 따라간다
     "variable": "$n = \"use ¤x¤ here\"; gh release create v1 --notes $n",
     "variable-in-string": "$n = \"use ¤x¤ here\"; gh release create v1 --notes \"$n (#12)\"",
@@ -241,21 +260,53 @@ BLOCK = {
     "variable-subexpression": "$($n = \"use ¤x¤ here\"; gh release create v1 --notes $n)",
     "variable-set-variable": "Set-Variable n \"use ¤x¤ here\"; gh release create v1 --notes $n",
     "variable-set-by-pipe": "\"use ¤x¤ here\" | Set-Variable n; gh release create v1 --notes $n",
+    "variable-set-in-a-block": "Set-Variable n $(if ($a) { \"use ¤x¤ here\" }); gh release create v1 --notes $n",
     "variable-out-variable": "Get-Item a -OutVariable n; $m = \"use ¤x¤ here\"; gh release create v1 --notes $n",
     "variable-matches": "if (\"use ¤x¤ here\" -match \"(.*)\") { gh release create v1 --notes $Matches[1] }",
+    "variable-matches-of-a-switch": "switch -regex (\"use ¤x¤ here\") { '.*' { gh release create v1 --notes $Matches[0] } }",
+    "damaged-pattern": "git tag ($v -replace \"use ¤x¤ now\", '')",
     "variable-splat": "$p = @{ notes = \"use ¤x¤ here\" }; gh release create v1 @p",
     "variable-splat-array": "$a = @('pr', 'comment', '5', '-b', \"use ¤x¤ here\")\ngh @a",
     "pipeline-item": "\"use ¤x¤ here\" | ForEach-Object { gh release create v1 --notes $_ }",
     "pipeline-item-two-hops": "\"use ¤x¤ here\" | ForEach-Object { $a = $PSItem; $b = $a; if ($b) { gh release create v1 --notes $b } }",
     "pipeline-item-variable": "$l = \"use ¤x¤ here\"; $l | ForEach-Object { gh release create v1 --notes $_ }",
+    "pipeline-item-in-a-called-block": "\"use ¤x¤ here\" | ForEach-Object { & { gh pr comment 1 -b $_ } | Out-Null }",
     "switch-item": "switch (\"use ¤x¤ here\") { default { gh release create v1 --notes $_ } }",
     "function-parameter": "function Send($m) { gh release create v1 --notes $m }\nSend \"use ¤x¤ here\"",
     "function-param-block": "function Send { param($n, $m) gh issue comment $n -b $m }\nSend 5 \"use ¤x¤ here\"",
     "function-parameter-variable": "function Send($m) { gh release create v1 --notes $m }\n$t = \"use ¤x¤ here\"; Send $t",
     "function-args": "function Send { gh release create v1 --notes $args[0] }; Send \"use ¤x¤ here\"",
+    "function-that-calls-itself": "function Send($m) { gh pr comment 1 -b $m; Send $m }\nSend \"use ¤x¤ here\"",
     "script-block-args": "& { $m = $args[0]; gh release create v1 --notes $m } \"use ¤x¤ here\"",
     "script-block-args-by-pipe": "& { $args[0] | gh pr comment 1 -F - } \"use ¤x¤ here\"",
+    "script-block-args-in-parentheses": "& { gh release create v1 --notes ($args[0]) } \"use ¤x¤ here\"",
+    "script-block-args-in-a-hash-value": "& { $h = @{ a = gh pr comment 1 -b $args[0] } } \"use ¤x¤ here\"",
+    "script-block-args-through-two-blocks": "& { & { gh pr comment 1 -b $args[0] } $args[0] } \"use ¤x¤ here\"",
+    "script-block-that-calls-itself": "$f = { gh pr comment 1 -b $args[0]; & $f $args[1] }; & $f 'a' \"use ¤x¤ here\"",
     "script-block-param": "& { param($m) gh release create v1 --notes $m } \"use ¤x¤ here\"",
+    "script-block-argument-list": "Invoke-Command -ScriptBlock { param($m) Set-Content a.md $m } -ArgumentList \"use ¤x¤ here\"",
+    "script-block-in-a-variable": "$f = { param($m) gh release create v1 --notes $m }\n& $f \"use ¤x¤ here\"",
+    "script-block-invoked": "$f = { param($m) gh release create v1 --notes $m }\n$f.Invoke(\"use ¤x¤ here\")",
+    "script-block-in-a-braced-variable": "${f} = { param($m) gh release create v1 --notes $m }\n& ${f} \"use ¤x¤ here\"",
+    "script-block-args-in-a-hash": "& { $h = @{ a = $args[0] }; gh release create v1 --notes $h.a } \"use ¤x¤ here\"",
+    "function-parameter-default": "function Send($m = \"use ¤x¤ here\") { gh release create v1 --notes $m }\nSend",
+    "function-param-default": "function Send { param([string]$m = \"use ¤x¤ here\") gh release create v1 --notes $m }\nSend",
+    "function-parameter-in-a-block": "function Send([string]$m) { if ($m) { gh release create v1 --notes $m } }\nSend \"use ¤x¤ here\"",
+    "function-pipeline-item": "function Send { process { gh release create v1 --notes $_ } }\n\"use ¤x¤ here\" | Send",
+    "function-input": "function Send { $input | gh pr comment 1 -F - }\n\"use ¤x¤ here\" | Send",
+    "function-bound-parameters": "function Send { gh release create v1 --notes $PSBoundParameters.m }\nSend -m \"use ¤x¤ here\"",
+    "function-sees-outer-variable": "$m = \"use ¤x¤ here\"\nfunction Send { gh release create v1 --notes $m }\nSend",
+    "function-sets-script-variable": "function Set-Note { $script:m = \"use ¤x¤ here\" }\nSet-Note\ngh release create v1 --notes $m",
+    "function-fills-outer-list": "$l = [Collections.ArrayList]@()\nfunction Add-Line { [void]$l.Add(\"use ¤x¤ here\") }\nAdd-Line\ngh pr comment 5 --body ($l -join ',')",
+    # 함수가 돌려준 글
+    "function-output": "function Get-Msg { \"use ¤x¤ here\" }\n$m = Get-Msg\ngit commit -m $m",
+    "function-output-in-string": "function Get-Msg { \"use ¤x¤ here\" }\ngh release create v1 --notes \"$(Get-Msg)\"",
+    "function-output-by-pipe": "function Get-Msg { \"use ¤x¤ here\" }\nGet-Msg | Out-File a.md",
+    "function-output-here-string": "function Get-Msg($v) {\n@\"\n## $v\nuse ¤x¤ here\n\"@\n}\ngh release create v1 --notes (Get-Msg \"v1\")",
+    "function-output-return": "function Get-Msg($a) { if ($a) { return \"use ¤x¤ here\" }; 'ok' }\ngit commit -m (Get-Msg 1)",
+    "function-output-variable": "function Get-Msg { $t = \"use ¤x¤ here\"; $t.Trim() }\ngit commit -m (Get-Msg)",
+    "function-output-of-a-function": "function Get-A { \"use ¤x¤ here\" }\nfunction Get-B { Get-A }\ngit commit -m (Get-B)",
+    "function-output-that-calls-itself": "function Get-A { \"use ¤x¤ here\"; Get-A }\ngit commit -m (Get-A)",
     # 간접 실행: 작은따옴표 안의 글도 코드로 실행된다
     "invoke-expression": "Invoke-Expression 'gh release create v1 --notes \"use ¤x¤ now\"'",
     "iex-pipe": "'gh pr comment 3 --body \"see ¤x¤ now\"' | iex",
@@ -265,6 +316,9 @@ BLOCK = {
     "iex-at-the-limit": "iex 'iex ''iex ''''git commit -m \"a ¤b¤ c\"'''''''",
     "iex-doubled-quotes": "iex \"git commit -m \"\"use ¬¤x¬¤ now\"\"\"",
     "iex-double-quoted": "iex \"git commit -m 'use ¤x¤ now'\"",
+    "iex-variable-inside": "$b = \"use ¤x¤ now\"; Invoke-Expression \"gh pr comment 1 --body '$b'\"",
+    "iex-appended": "$c = 'gh pr comment 1'; $c += \" --body 'use ¤x¤ now'\"; iex $c",
+    "iex-redirect": "iex \"'use ¤x¤ now' > a.md\"",
     "powershell-command": "powershell -NoProfile -c 'git commit -m \"a ¤b¤ c\"'",
     "pwsh-command": "pwsh.exe -NoProfile -Command 'gh issue comment 5 --body \"see ¤x¤ now\"'",
     "powershell-double-quoted": "powershell -Command \"git commit -m 'use ¤x¤ now'\"",
@@ -300,6 +354,9 @@ BLOCK = {
     "stop-parsing-mark-before-letters": "git commit --%x -m \"use ¤x¤ now\"",
     "curly-single-here-closer": "$n = @'\nUse ¬x¬.\n’@\ngh release create v1 --notes \"use ¤y¤ now\"",
     "at-quote-inside-word": "gh api x -f a=@\"\nb\" -f c=\"use ¤x¤ now\"",
+    "at-quote-inside-word-of-a-called-variable": "& $ghExe api x -f a=@\"\nb\" -f c=\"use ¤x¤ now\"",
+    "hash-after-a-colon-inside-word": "gh issue create --label kind:#1 --body \"use ¤x¤ now\"",
+    "hash-after-a-double-dash-flag": "gh issue create --label:#1 --body \"use ¤x¤ now\"",
 }
 
 ALLOW = {
@@ -325,6 +382,17 @@ ALLOW = {
     "curly-single-quotes": "gh release create v1 --notes ‘use ¬x¬’",
     "doubled-single-quote": "git commit -m 'it''s ¬fine¬'",
     "sq-here-string": "$n = @'\nUse ¬widget¬.\n'@\ngh release edit v1 --notes $n",
+    "sq-here-string-after-an-index": "$h=@{}\n$h['body']=@'\nIt's ¬npm¬ ok\n'@\ngh pr comment 1 --body $h['body']",
+    "sq-here-string-after-a-key": "$p=@{body=@'\nIt's ¬npm¬ ok\n'@}; gh pr comment 1 --body $p.body",
+    "sq-here-string-after-a-quoted-key": "$p=@{\n 'body'=@'\nIt's ¬npm¬ ok\n'@\n}; gh pr comment 1 --body $p.body",
+    "sq-here-string-after-a-key-and-a-space": "$p=@{ t=1; body =@'\nIt's ¬npm¬ ok\n'@}; gh pr comment 1 --body $p.body",
+    "sq-here-string-after-a-quoted-key-and-a-space": "$p=@{ 'body' =@'\nIt's ¬npm¬ ok\n'@}; gh pr comment 1 --body $p.body",
+    "sq-here-string-after-a-flag": "Set-Content a.md -Value:@'\nIt's ¬npm¬ ok\n'@",
+    "sq-here-string-after-a-short-flag": "Send-Note a.md -m:@'\nIt's ¬npm¬ ok\n'@; git status",
+    "sq-here-string-after-a-type": "[string]$b=@'\nIt's ¬npm¬ ok\n'@\ngh pr comment 1 --body $b",
+    "sq-here-string-after-a-type-on-the-next-line": "git status\n[string]$b=@'\nIt's ¬npm¬ ok\n'@\ngh pr comment 1 --body $b",
+    "sq-here-string-after-a-type-and-a-space": "[string] $b =@'\nIt's ¬npm¬ ok\n'@\ngh pr comment 1 --body $b",
+    "sq-here-string-added": "$b +=@'\nIt's ¬npm¬ ok\n'@\ngh pr comment 1 --body $b",
     "comment-only": "# note: ¬x¬\ngh release create v1 --notes-file n.md",
     "block-comment": "<# ¬x¬ #>\ngit commit -F msg.txt",
     "stop-parsing": "git commit --% -m \"use ¬x¬ now\"",
@@ -354,6 +422,16 @@ ALLOW = {
     "merge-redirect": "Write-Output \"use ¬x¬ now\" 2>&1",
     "null-redirect": "Write-Output \"use ¬x¬ now\" > $null",
     "nul-redirect": "Write-Output \"use ¬x¬ now\" > nul",
+    "tee-to-variable": "\"use ¬x¬ now\" | Tee-Object -Variable v | Out-Host",
+    "console-text-with-set-variable": "Write-Output \"use ¬x¬ now\"; Set-Variable n 'ok'; gh pr comment 1 -b $n",
+    "console-string-with-set-variable": "\"use ¬x¬ now\"\nSet-Variable n 'ok'; gh pr comment 1 -b $n",
+    "console-function-in-a-loop-value": "function Get-Msg { \"use ¬x¬ now\" }\n$l = foreach ($f in $files) { Write-Host (Get-Msg); $f }; git add $l",
+    "console-prompt": "$n = Read-Host \"use ¬x¬ now\"; Set-Content a.txt $n",
+    "console-in-a-pipeline-block": "Get-ChildItem | ForEach-Object { Write-Host \"use ¬x¬ $_\"; $_.Name } | Set-Content a.txt",
+    "console-in-an-if-value": "$b = if ($a) { Write-Host \"use ¬x¬ now\"; 'main' } else { 'dev' }; git push origin $b",
+    "console-in-a-loop-value": "$l = foreach ($f in $files) { Write-Host (\"use ¬x¬ \" + $f); $f }; git add $l",
+    "console-by-pipe-in-a-loop-value": "$l = foreach ($f in $files) { \"use ¬x¬ now\" | Write-Host; $f }; git add $l",
+    "console-variable-in-a-loop-value": "$m = \"use ¬x¬ now\"; $l = foreach ($f in $files) { Write-Host $m; $f }; git add $l",
     # 다른 문장·다른 변수의 글
     "unrelated-variable": "$o = \"use ¬x¬ now\"; $n = \"clean\"; gh release create v1 --notes $n",
     "unrelated-dynamic-variable": "Set-Variable z 1; $o = \"use ¬x¬ now\"; $n = 'ok'; gh pr comment 1 -b $n; gh pr comment 1 -b $env:A",
@@ -367,6 +445,28 @@ ALLOW = {
     "unrelated-function": "function Send($m) { gh pr comment 1 -b $m }\nSend 'ok'\n$s = \"use ¬x¬ now\"; Write-Host $s",
     "unrelated-new-item": "New-Item \"use ¬x¬ now\" -ItemType Directory",
     "unrelated-function-variable": "function Send($m) { gh pr comment 1 -b $t }\nSend \"use ¬x¬ now\"",
+    "unrelated-parameter-of-the-same-name": "function Log { param([string]$Message) Write-Host \"[log] $Message\" }\nLog \"use ¬x¬ now\"\n$message = \"v $ver\"\ngit commit -m $message",
+    "unrelated-parameter-of-another-function": "function Log([string]$m) { Write-Host $m }\nfunction Send([string]$m) { gh pr comment 5 --body $m }\nLog \"use ¬x¬ now\"\nSend 'ok'",
+    "unrelated-variable-next-to-param": "function Log { param($m) Write-Host \"[$ver] $m\" }\nLog \"use ¬x¬ now\"\ngit tag \"v$ver\"",
+    "unrelated-title-of-a-step": "function Step([string]$Name, [scriptblock]$Do) { Write-Host $Name; & $Do }\nStep \"use ¬x¬ now\" { npm run size }\nStep 'Tag' { git tag v1 }",
+    "unrelated-local-variable": "function Log { $m = \"use ¬x¬ now\"; Write-Host $m }\nLog\n$m = 'ok'\ngit commit -m $m",
+    "unrelated-outer-variable": "$m = \"use ¬x¬ now\"; Write-Host $m\nfunction Send($m) { gh pr comment 1 -b $m }\nSend 'ok'",
+    "unrelated-text-in-a-function": "function Get-Files { Write-Host \"use ¬x¬ now\"; $n = \"see ¬y¬ now\"; Write-Host $n; Get-ChildItem build }\ngit add (Get-Files)",
+    "unrelated-block-in-a-function": "function Get-Files { $n = $l | ForEach-Object { \"use ¬x¬ now\" }; Write-Host $n; 'a' }\ngit add (Get-Files)",
+    "unrelated-condition-in-a-function": "function Get-Files { if ($a -eq \"use ¬x¬ now\") { 'a' } }\ngit add (Get-Files)",
+    "unrelated-function-in-a-function": "function Get-Files { function Log { \"use ¬x¬ now\" }; 'a' }\ngit add (Get-Files)",
+    "unrelated-output-of-a-block": "$f = { param($m) gh pr comment 1 -b $m; \"use ¬x¬ now\" }\n& $f 'ok'",
+    "unrelated-block-variable": "$f = { param($m) gh pr comment 1 -b $m }\n& $other \"use ¬x¬ now\"; & $f 'ok'",
+    "unrelated-function-that-sends": "function Send($m) { gh pr comment 1 -b $m; \"use ¬x¬ now\" }\nSend 'ok'",
+    "unrelated-match": "$m = \"use ¬x¬ now\"; Write-Host $m; if ($x -match 'v(\\d+)') { git tag $matches[1] }",
+    "unrelated-assigned-args": "$m = \"use ¬x¬ now\"; Write-Host $m; $args = @('status', '-s'); git @args",
+    "unrelated-text-before-args": "& { $m = \"use ¬x¬ now\"; Write-Host $m; git tag $args[0] } v1",
+    "unrelated-outer-item": "\"use ¬x¬ now\" | ForEach-Object { $names | ForEach-Object { git add $_ } }",
+    "unrelated-switch-label": "switch ($tool) { git { Write-Host \"use ¬x¬ now\" } gh { Write-Host 'x' } }",
+    "unrelated-switch-body": "switch -regex ($x) { 'a' { \"use ¬x¬ now\" } '(b.*)' { git tag $Matches[1] } }",
+    "unrelated-function-called-git": "function git { Write-Host \"use ¬x¬ now\" }",
+    "unrelated-function-called-git-with-parameters": "function git($a) { \"use ¬x¬ now\" }",
+    "unrelated-call-expression": "& (Get-Tool) \"use ¬x¬ now\"; Write-Host 'see git'",
     "unrelated-write-method": "$Host.UI.WriteLine(\"use ¬x¬ now\"); git status",
     "word-containing-gh": "ghost release \"use ¬x¬ now\"; high \"use ¬x¬ now\"",
     "lookup-only": "Get-Command git | Select-String \"use ¬x¬ now\"",
@@ -382,6 +482,15 @@ ALLOW = {
     "quotes-in-the-middle-of-a-pipeline": "Get-Content a | ForEach-Object { \"{¬\"a¬\": $_}\" } | gh api x --input -",
     "quotes-to-other-program": "node -e \"say(¬\"hi¬\")\"; git status",
     "quotes-to-start-process": "Start-Process git -ArgumentList \"commit -m ¬\"a b¬\"\"",
+    "quotes-in-a-search": "$v = (Get-Content a.json -Raw | Select-String \"¬\"version¬\": ¬\"(.+?)¬\"\").Matches.Groups[1].Value; git tag \"v$v\"",
+    "quotes-in-a-search-argument": "git tag (Select-String \"¬\"version¬\":\" a.json).Matches[0].Value",
+    "quotes-in-a-search-upstream": "Select-String \"¬\"file¬\":\" a.json | ForEach-Object { git add $_.Line }",
+    "quotes-in-a-request": "$r = Invoke-RestMethod $u -Method Post -Body \"{¬\"name¬\":¬\"x¬\"}\"; gh issue view $r.number",
+    "quotes-in-a-comparison": "Get-ChildItem *.js | Where-Object { (Get-Content $_ -Raw) -match \"import ¬\"react¬\"\" } | ForEach-Object { git add $_.FullName }",
+    "quotes-in-a-pattern-variable": "$p = \"¬\"version¬\":\"; $v = [regex]::Match($t, $p).Value; git tag $v",
+    "quotes-in-a-typed-pattern": "$p = [regex]\"¬\"version¬\":\"; $v = $p.Match($t).Value; git tag $v",
+    "quotes-late-in-a-long-pattern": "$v = $t -replace \"import { useState, useEffect, useMemo } from ¬\"react¬\";\", ''; git tag $v",
+    "quotes-in-console-text": "$l = foreach ($f in $files) { Write-Host \"add ¬\"$f¬\" now\"; $f }; git add $l",
     # 간접 실행이라도 안쪽이 바르거나 글이 나가지 않는다
     "iex-inner-single-quotes": "iex 'gh release create v1 --notes ''use ¬x¬ now'''",
     "iex-inner-comment": "iex 'gh release create v1 --notes-file n.md # ¬x¬'",
@@ -391,6 +500,7 @@ ALLOW = {
     "iex-newline": "iex \"git add a¬ngit commit -m 'b'\"",
     "iex-beyond-the-limit": "iex 'iex ''iex ''''iex ''''''''git commit -m \"a ¬b¬ c\"'''''''''''''''",
     "bash-single-quoted": "bash -c 'git commit -m \"a ¬b¬ c\"'",
+    "text-about-powershell": "gh pr comment 1 -b 'run powershell -c: git commit -m \"a ¬b¬ c\"'",
     "runner-without-gh": "cmd /c \"echo ¬x¬ now\"; git status",
     # 주석이 시작하는 자리
     "comment-after-closing-quote": "Write-Output \"done\"# it's ¬x¬\ngh release create v1 --notes-file n.md",
@@ -408,17 +518,18 @@ ALLOW = {
 }
 
 UNTERMINATED = {
-    "closing-quote-escaped": "gh pr create --title t --body \"see ¬x¬\"",
-    "one-backtick": "git commit -m \"use ¬x¬\"",
-    "backtick-at-the-very-end": "git commit -m \"use ¬x¬",
-    "here-string": "git commit -m @\"\nuse ¬x",
-    "subexpression": "gh pr create --body $(\"¬x\"",
-    "single-quote-after": "git commit -m \"a ¬n b\" 'x",
-    "block-comment": "git commit -m \"a ¬n b\" <# x",
-    "here-string-at-the-end": "git commit -m \"a ¬n b\" -m @\"\n",
-    "here-string-one-quote": "git commit -m \"a ¬n b\" -m @\"\n\"",
-    "single-here-string": "git commit -m \"a ¬n b\" -m @'\nx",
-    "file": "Set-Content a.md \"see ¬x¬\"",
+    "closing-quote-escaped": "gh pr create --title t --body \"see ¤x¤\"",
+    "closing-quote-escaped-after-clear-escapes": "git commit -m \"a¬n- b ¬$c¤\"",
+    "backtick-at-the-very-end": "git commit -m \"use ¤x¤",
+    "here-string": "git commit -m @\"\nuse ¤x",
+    "subexpression": "gh pr create --body $(\"¤x\"",
+    "single-quote-after": "git commit -m \"a ¤n b\" 'x",
+    "block-comment": "git commit -m \"a ¤n b\" <# x",
+    "here-string-at-the-end": "git commit -m \"a ¤n b\" -m @\"\n",
+    "here-string-one-quote": "git commit -m \"a ¤n b\" -m @\"\n\"",
+    "single-here-string": "git commit -m \"a ¤n b\" -m @'\nx",
+    "file": "Set-Content a.md \"see ¤x¤\"",
+    "redirect": "Write-Output \"see ¤x¤\" > a.md",
 }
 
 
@@ -447,7 +558,21 @@ class DecisionTests(unittest.TestCase):
         for body, lost in QUOTES.items():
             for before, after, counts in (("git commit -m \"", "\"", True), ("$m = \"", "\"; gh pr comment 1 -b $m", True),
                                           ("Set-Content a.md \"", "\"", False), ("\"", "\" | gh pr comment 1 -F -", False),
-                                          ("$m = \"", "\"; $m | gh pr comment 1 -F -", False)):
+                                          ("$m = \"", "\"; $m | gh pr comment 1 -F -", False),
+                                          # 값이 그대로 이어지는 길
+                                          ("$m = 'a' + (\"", "\" + $x); gh pr comment 1 -b $m", True),
+                                          ("$m = @{ a = \"", "\" }; gh pr comment 1 -b $m.a", True),
+                                          ("$m = if ($a){ \"", "\" }; gh pr comment 1 -b $m", True),
+                                          ("$m = 1, 2 | ForEach-Object{ \"", "\" }; gh pr comment 1 -b $m", True),
+                                          ("$m = [string]::Format(\"", "\", $x); gh pr comment 1 -b $m", True),
+                                          ("[void]$m.AppendLine(\"", "\"); gh pr comment 1 -b $m", True),
+                                          ("function Get-M { \"", "\" }; gh pr comment 1 -b (Get-M)", True),
+                                          ("function Send($m) { gh pr comment 1 -b $m }; Send \"", "\"", True),
+                                          # 값을 찾거나 견주는 데 쓰일 뿐인 글
+                                          ("$m = Select-String \"", "\" a.txt; gh pr comment 1 -b $m", False),
+                                          ("$m = $x -replace \"", "\"; gh pr comment 1 -b $m", False),
+                                          ("$m = $x.IndexOf(\"", "\"); gh pr comment 1 -b $m", False),
+                                          ("$m = $x | Where-Object { $_ -ne \"", "\" }; gh pr comment 1 -b $m", False)):
                 with self.subTest(body=body, before=before, after=after):
                     problem = g.find_problem(text_of(before + body + after))
                     self.assertEqual(problem is not None, lost and counts)
@@ -486,10 +611,21 @@ class DecisionTests(unittest.TestCase):
     def test_text_that_never_closes_is_blocked_only_near_gh_git_or_a_file(self):
         for name, marked in UNTERMINATED.items():
             with self.subTest(case=name):
-                self.assertEqual(g.find_problem(text_of(marked)).reason, "unterminated")
+                problem = g.find_problem(text_of(marked))
+                self.assertEqual((problem.reason, problem.ticks), ("unterminated", marks_of(marked)))
         for marked in ("Write-Host \"see ¬x¬\"", "git commit -m \"see", "git commit -m 'use ¬x¬", "ghost \"see ¬x¬\""):
             with self.subTest(command=marked):
                 self.assertIsNone(g.find_problem(text_of(marked)))
+
+    def test_commands_powershell_cannot_read_are_still_judged(self):
+        """PowerShell이 실행하지 않는 글이다. 오류 없이 판정이 나오고, 끝나지 않은 글로 잘못 읽지 않으면 된다."""
+        for marked in ("git apply < a.patch; git commit -m \"a ¬n b\"", "git commit -m \"a ¬n b\" @'x'", "git status }\n\"use ¬x¬ now\"",
+                       "function Send; git commit -m \"a¬nb\"", "=a:¬x", "&¬;|&\"\"", "&¬&\x01x"):
+            with self.subTest(command=marked):
+                self.assertIsNone(g.find_problem(text_of(marked)))
+        for marked in ("switch -regex (\"use ¤x¤ now\"); git tag $Matches[1]", "if (\"use ¤x¤ now\" -match 'a'); git tag $Matches[1]"):
+            with self.subTest(command=marked):
+                self.check(marked)
 
     def test_indirect_positions_map_back_to_the_original(self):
         for name in ("invoke-expression", "iex-nested", "iex-here-string", "script-block-create"):
@@ -549,6 +685,10 @@ class MessageTests(unittest.TestCase):
         self.assertIn("쓴 글: " + "a" * 19 + " `x` " + "b" * 36 + "\n", message)
         self.assertIn("들어가는 글: " + "a" * 19 + " x " + "b" * 36 + "\n", message)
 
+    def test_the_excerpt_never_starts_inside_an_escape(self):
+        message = self.message("gh pr comment 1 --body \"abc¬n1234567890123456789¤build¤ dir\"")
+        self.assertIn("쓴 글: `n1234567890123456789`build` dir\n  들어가는 글: ⏎1234567890123456789␈uild dir\n", message)
+
     def test_at_most_five_positions_are_listed(self):
         for count, tail in ((5, "\n"), (6, " (외 1곳)\n"), (9, " (외 4곳)\n")):
             with self.subTest(count=count):
@@ -581,6 +721,8 @@ class LimitTests(unittest.TestCase):
         self.assertNotIn("iex", g.format_message("", problem))
         self.assertIsNone(g.find_problem(_deep(600)))
         self.assertEqual(g.find_problem("Set-Content " + "a" * 100 + "\n" + _deep(600)).sink, "Set-Content " + "a" * 48)
+        self.assertEqual(g.find_problem(_deep(600) + " > a.md").reason, "incomplete")
+        self.assertIsNone(g.find_problem(_deep(600) + " > $null"))
 
     def test_length_limit(self):
         body = "git commit -m \"a" + BT + "nb\" # "
@@ -592,6 +734,15 @@ class LimitTests(unittest.TestCase):
         self.assertIsNone(g.find_problem(command))
         with mock.patch.object(g, "TIME_BUDGET", -1):
             self.assertEqual(g.find_problem(command).reason, "incomplete")
+
+    def test_the_clock_is_read_at_every_place_and_every_lookup(self):
+        """어느 단계가 느리든 시간 상한에서 멈추는지 본다. 시계를 쉰 번 읽으면 시간이 다 된 것으로 한다."""
+        for name, part in (("places", "& (a) x;"), ("assignments", "$a = 'b';")):
+            command = part * 100 + text_of("git tag v1; Write-Host \"¬x¬ y\"")
+            with self.subTest(phase=name):
+                self.assertIsNone(g.find_problem(command))
+                with mock.patch.object(g.time, "process_time", side_effect=[0.0] * 50 + [1e9] * 1000):
+                    self.assertEqual(g.find_problem(command).reason, "incomplete")
 
 
 class SpeedTests(unittest.TestCase):

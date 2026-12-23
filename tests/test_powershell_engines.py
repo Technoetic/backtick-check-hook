@@ -66,7 +66,7 @@ class SyntaxTreeTests(unittest.TestCase):
         read = g._Read()
         g._read_code(text, 0, read)
         code, _ = g._views(text, read)
-        stmts, sinks, _, _ = g._structure(code)
+        stmts, sinks, *_ = g._structure(code)
         wrong = []
         strings = {start: (end, ticks) for start, end, ticks in read.strings}
         literals = {start: end for start, end, _ in read.literals}
@@ -121,7 +121,7 @@ class SyntaxTreeTests(unittest.TestCase):
                 self.assertEqual(self.differences(text, tree, major), [], text)
         never_closed = {name for name in texts if name.startswith("unterminated-")} | set(UNTERMINATED)
         # 히어스트링의 마지막 글자가 백틱이면 줄바꿈이 이스케이프되어 "@가 닫는 표지로 읽히지 않는다
-        never_closed.add("here-string-last-line")
+        never_closed |= {"here-string-last-line", "here-string-last-line-variable"}
         if major == 7:                         # 7은 `u 뒤에 {가 없으면 오류로 본다: `user`
             unreadable = {name for name, text in texts.items() if self.has_open_unicode_escape(text)}
         self.assertEqual(broken, never_closed.union(unreadable))
