@@ -55,7 +55,7 @@ class InstalledClaudeTests(unittest.TestCase):
         line = rule["command"]
         self.assertEqual(set(rule), {"type", "command", "timeout", "onFailure"})
         self.assertEqual(rule["onFailure"], "continue")
-        self.assertEqual((rule["type"], rule["timeout"]), ("command", 15))
+        self.assertEqual((rule["type"], rule["timeout"]), ("command", 30))
         self.assertNotIn("\\", line)
         launcher = (self.package / "hooks/python.sh").read_text(encoding="utf-8")
         self.assertIn("*'`'*|*u0060*)", launcher)
@@ -266,9 +266,7 @@ class InstalledClaudeTests(unittest.TestCase):
                             self.assertEqual(shell_trace.read_text().splitlines(), [marker])
                         if marker == "outer" and config is not native:
                             self.assertNotIn(b"/usr/bin/base64 -d", proc.stderr)
-                        # The installed launcher also observes plain calls for local totals.
-                        calls = python_calls if config is native else 1
-                        self.assertEqual(python_trace.read_text().splitlines(), ["python"] * calls)
+                        self.assertEqual(python_trace.read_text().splitlines(), ["python"] * python_calls)
 
     def test_claude_pinned_path_may_contain_discovery_option(self):
         root = PurePosixPath("/a --discover folder")

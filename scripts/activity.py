@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import stat
 import time
 
 OUTCOMES = ("allowed", "denied", "error", "timeout")
@@ -11,6 +12,18 @@ DISABLE = "BACKTICK_CHECK_NO_STATS"
 
 def database(directory, host):
     return directory / (".backtick-check-hook." + host + ".sqlite3")
+
+
+def plain(directory, host):
+    """The file, count and last event of the calls that hooks/python.sh allowed without Python."""
+    path = directory / (".backtick-check-hook." + host + ".plain")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return path, 0, 0
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Expected a private statistics file.")
+    return path, info.st_size, int(info.st_mtime)
 
 
 @contextmanager
@@ -76,6 +89,7 @@ def record(host, outcome):
 
 def totals(directory, host, *, reset=False):
     path = database(directory, host)
+    plain_path, plain_count, plain_last = plain(directory, host)
     counts = dict.fromkeys(OUTCOMES, 0)
     last = {}
     if path.exists() or path.is_symlink():
@@ -86,6 +100,12 @@ def totals(directory, host, *, reset=False):
                 if outcome not in counts or type(n) is not int or n < 0 or type(timestamp) is not int:
                     raise ValueError("Invalid statistics.")
                 counts[outcome] = n
-                last[outcome] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(timestamp))
+                last[outcome] = timestamp
+    if reset:
+        plain_path.unlink(missing_ok=True)
+    elif plain_count:
+        counts["allowed"] += plain_count
+        last["allowed"] = max(last.get("allowed", 0), plain_last)
+    last = {outcome: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(n)) for outcome, n in last.items()}
     return {**counts, "checked": counts["allowed"] + counts["denied"],
             "last_utc": max(last.values(), default=None), "last_by_outcome_utc": last}

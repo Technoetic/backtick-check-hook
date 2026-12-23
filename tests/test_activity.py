@@ -4,9 +4,10 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import sqlite3
 import sys
-import time
+import threading
 import unittest
 from unittest import mock
 
@@ -60,6 +61,8 @@ class ActivityTests(unittest.TestCase):
                 self.assertEqual(before, self.report(host), "synthetic calls must not count")
                 database, = self.h.configs[host].parent.glob("*.sqlite3")
                 self.assertNotIn(b"DO-NOT-RETAIN", database.read_bytes())
+                self.assertEqual([p.read_bytes() for p in database.parent.glob("*.plain")],
+                                 [b"."] if host == "claude" else [])
                 self.h.manage("reset-stats", host)
                 self.assertEqual(self.report(host)["checked"], 0)
         table = self.h.run([*self.python, str(INSTALLER), "report"])
@@ -124,19 +127,97 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(json.loads(p.stdout)[0]["stats"], "unavailable")
         self.assertEqual(db.read_bytes(), b"unrelated contents")
 
-    def test_brief_writer_lock_does_not_lose_a_decision(self):
-        self.h.install("codex")
-        self.runtime("echo one")
+    def recorder(self):
+        """activity.record in this process, as if it ran from an installed package."""
+        package = self.h.package("codex")
+        (package / "scripts").mkdir(parents=True)
+        (package / "state.json").write_bytes(b"{}")
+        script = package / "scripts/activity.py"
+        shutil.copyfile(REPO / "scripts/activity.py", script)
+        activity = runpy.run_path(str(script))
+        return activity["record"], lambda: activity["totals"](package.parent, "codex")["allowed"]
+
+    def test_failed_open_is_retried_but_other_errors_are_not(self):
+        record, allowed = self.recorder()
+        connect = sqlite3.connect
+        for code, attempts, total in ((sqlite3.SQLITE_CANTOPEN, 2, 1), (sqlite3.SQLITE_BUSY, 1, 1)):
+            with self.subTest(code=code):
+                failure = sqlite3.OperationalError("simulated")
+                failure.sqlite_errorcode = code
+                calls = []
+
+                def flaky(*args, **kwargs):
+                    calls.append(args)
+                    if len(calls) == 1:
+                        raise failure
+                    return connect(*args, **kwargs)
+                with mock.patch.object(sqlite3, "connect", flaky):
+                    record("codex", "allowed")
+                self.assertEqual(len(calls), attempts)
+                self.assertEqual(allowed(), total)
+
+    def test_brief_writer_lock_does_not_lose_a_count(self):
+        record, allowed = self.recorder()
+        record("codex", "allowed")
         path = self.h.configs["codex"].parent / ".backtick-check-hook.codex.sqlite3"
-        db = sqlite3.connect(path)
-        self.addCleanup(db.close)
-        db.execute("BEGIN IMMEDIATE")
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            result = pool.submit(self.runtime, "echo two")
-            time.sleep(0.50)
-            db.rollback()
-            self.assertEqual(result.result().returncode, 0)
-        self.assertEqual(self.report()["allowed"], 2)
+        holder = sqlite3.connect(path, check_same_thread=False)
+        self.addCleanup(holder.close)
+        holder.execute("BEGIN IMMEDIATE")
+        connect = sqlite3.connect
+        release = threading.Timer(0.5, holder.rollback)
+        self.addCleanup(release.join)
+
+        def connect_then_release(*args, **kwargs):
+            # The lock outlives the open, however slowly this computer starts.
+            db = connect(*args, **kwargs)
+            release.start()
+            return db
+        with mock.patch.object(sqlite3, "connect", connect_then_release):
+            record("codex", "allowed")
+        self.assertEqual(allowed(), 2)
+
+    def test_plain_file_and_database_add_up_in_either_order(self):
+        activity = runpy.run_path(str(REPO / "scripts/activity.py"))
+        folder = self.h.configs["claude"].parent
+        plain = folder / ".backtick-check-hook.claude.plain"
+
+        def totals(**options):
+            return activity["totals"](folder, "claude", **options)
+
+        self.assertEqual((totals()["checked"], totals()["last_utc"]), (0, None))
+        plain.write_bytes(b"...")
+        os.utime(plain, (86400, 86400))
+        day2 = "1970-01-02T00:00:00Z"
+        row = totals()
+        self.assertEqual((row["allowed"], row["checked"], row["last_utc"], row["last_by_outcome_utc"]),
+                         (3, 3, day2, {"allowed": day2}))
+        with activity["connection"](folder / ".backtick-check-hook.claude.sqlite3", create=True) as db:
+            db.executemany("INSERT INTO counts VALUES (?, ?, ?)", [("allowed", 2, 3 * 86400), ("denied", 1, 0)])
+        row = totals()
+        self.assertEqual((row["allowed"], row["denied"], row["checked"]), (5, 1, 6))
+        self.assertEqual(row["last_by_outcome_utc"],
+                         {"allowed": "1970-01-04T00:00:00Z", "denied": "1970-01-01T00:00:00Z"})
+        os.utime(plain, (5 * 86400, 5 * 86400))
+        self.assertEqual(totals()["last_utc"], "1970-01-06T00:00:00Z")
+        for row in (totals(reset=True), totals()):
+            self.assertEqual((row["checked"], row["last_utc"], row["last_by_outcome_utc"]), (0, None, {}))
+
+    def test_plain_file_must_be_a_private_regular_file(self):
+        totals = runpy.run_path(str(REPO / "scripts/activity.py"))["totals"]
+        folder = self.h.configs["claude"].parent
+        plain = folder / ".backtick-check-hook.claude.plain"
+        other = self.h.root / "other"
+        other.write_bytes(b"....")
+        for make in (lambda: os.link(other, plain), lambda: plain.symlink_to(other), plain.mkdir):
+            try:
+                make()
+            except OSError:
+                continue  # Windows needs a privilege for symbolic links.
+            for reset in (False, True):
+                with self.assertRaises(ValueError):
+                    totals(folder, "claude", reset=reset)
+            plain.rmdir() if plain.is_dir() else plain.unlink()
+        self.assertEqual(other.read_bytes(), b"....")
 
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell interpreter fallback")
     def test_codex_quoted_interpreter_fallback(self):
