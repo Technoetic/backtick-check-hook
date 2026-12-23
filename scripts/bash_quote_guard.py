@@ -46,8 +46,14 @@ IN_SCRIPT = "inside the script passed to "
 _SHELLS = ("bash", "sh", "ash", "dash", "zsh", "ksh")
 _PRINTERS = ("echo", "printf", "grep", "egrep", "fgrep", "rg")   # 인자를 글로만 쓴다: echo bash -c '...'
 _RUNNERS = ("sudo", "doas", "env", "timeout", "nohup", "nice", "stdbuf", "setsid", "command", "exec", "xargs", "sshpass", "wsl")
-_CONTAINERS = ("docker", "docker-compose", "podman", "kubectl")   # exec·run 뒤의 셸에 표준 입력을 넘긴다
+_CONTAINERS = ("docker", "docker-compose", "podman", "kubectl", "lxc")   # exec·run 뒤의 셸에 표준 입력을 넘긴다
+_SWITCHES = frozenset("--rm --init --interactive --stdin --tty --detach --privileged --read-only --publish-all --quiet --no-deps --build"
+                      " --no-healthcheck --service-ports --no-tty --no-TTY".split())      # 값을 받지 않는 옵션
+_TAKES_VALUE = re.compile("-[itdPTq]*[^-itdPTq]")                # -u root, -itu root. -it는 받지 않고 -uroot는 붙여 썼다
+_ACCOUNTS = ("useradd", "usermod", "adduser")                    # -s /bin/bash -c '설명': 스크립트가 아니다
+_STDIN = ("/dev/stdin", "/proc/self/fd/0")
 _SSH_VALUE_OPTIONS = "BbcDEeFIiJLlmOoPpQRSWw"
+_LIST = re.compile(r'"?\$\{\w+\[[@*]\]\}"?')                     # "${SSH_OPTS[@]}"
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=")
 _NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _FUNCTION_NAME = re.compile(r"[ \t]*[^ \t\n;|&()<>]*")
@@ -797,11 +803,11 @@ class _Scanner:
         if not words or self.level >= MAX_NESTED:
             return
         raw = self.s[words[0][0]:words[-1][1]]
-        if (stdin is None and "`" not in raw and "$'" not in raw) or ("sh" not in raw and "eval" not in raw):
+        if (stdin is None and "`" not in raw and "$'" not in raw) or not any(name in raw for name in ("sh", "eval", _STDIN[0])):
             return
         self._check_clock()
-        texts = [self._value([word])[0].removeprefix("--entrypoint=") for word in words]
-        names = [re.split(r"[/\\]", text)[-1].removesuffix(".exe") for text in texts]
+        texts = [self._value([word])[0] for word in words]
+        names = [re.split(r"[/\\]", text.removeprefix("--entrypoint="))[-1].removesuffix(".exe") for text in texts]
         k, n = 0, len(words)
         while k < n and (texts[k] in _COMMAND_STARTERS or _ASSIGNMENT.match(texts[k])):
             k += 1
@@ -813,28 +819,46 @@ class _Scanner:
         if texts[first] == "eval":
             self._script(self._value(words[first + 1:]), "eval", stdin)
             return
-        entrypoint = "--entrypoint" in raw                     # docker run --entrypoint sh 이미지 -c '...'
+        if texts[first] in ("source", ".") and texts[first + 1:first + 2] and texts[first + 1] in _STDIN:
+            self._stdin_script(stdin, "source")
+            return
+        entry = n                                              # docker run --entrypoint의 값이 든 낱말. 없으면 n
+        if "--entrypoint" in raw:
+            entry = next((i + (texts[i] == "--entrypoint") for i in range(n) if texts[i].startswith("--entrypoint")), n)
+            if entry < n and not names[entry]:                 # --entrypoint "": 이미지에 적힌 것을 없앤다
+                entry = n
         for k in range(k, n):
-            if names[k] in _SHELLS and "=" not in texts[k]:
-                self._check_clock()
-                j = k + 1
-                if entrypoint:
-                    j = next((i for i in range(j, n) if re.fullmatch("-[a-z]*c", texts[i])), n)
-                j = _script_word(texts, j)
+            if names[k] in _ACCOUNTS:
+                return
+            if names[k] in _SHELLS and "=" not in texts[k].removeprefix("--entrypoint="):
+                self._check_clock()                            # --entrypoint sh [옵션] 이미지 -c '...': 셸의 인자는 이미지 뒤에 온다
+                j = _script_word(texts, _past_options(texts, k + 1) + 1 if k == entry else k + 1)
                 if 0 <= j < n:
                     self._script(self._value(words[j:j + 1]), names[k] + " -c", stdin)
                     return
-                if j < 0 and _reads_stdin(texts, names, first, k):
+                if j < 0 and (k == entry or entry == n and _reads_stdin(texts, names, first, k)):
                     self._stdin_script(stdin, names[k])
                     return
             elif names[k] == "ssh" and (k == first or names[first] in _RUNNERS):
-                host = _skip_ssh_options(texts, k + 1)         # ssh [옵션] 호스트 [옵션] 명령
+                host = self._ssh_host(words, texts, k + 1)     # ssh [옵션] 호스트 [옵션] 명령
                 j = _skip_ssh_options(texts, host + 1)
                 if j < n:
                     self._script(self._value(words[j:]), "ssh", stdin)
                 elif host < n:                                 # 명령이 없으면 원격 셸이 표준 입력을 읽는다
                     self._stdin_script(stdin, "ssh")
                 return
+
+    def _ssh_host(self, words, texts, k: int) -> int:
+        """ssh의 옵션을 지나 호스트가 든 자리. 옵션을 담은 변수도 지난다: ssh $SSH_OPTS user@host, ssh "${SSH_OPTS[@]}" host."""
+        host = k = _skip_ssh_options(texts, k)
+        while k < len(words):
+            array = _LIST.fullmatch(self.s[words[k][0]:words[k][1]])
+            if not array and (self.s[words[k][0]] != "$" or "@" in texts[k]):
+                break
+            k = _skip_ssh_options(texts, k + 1)
+            if k < len(words) and (array or "@" in texts[k]):
+                host = k
+        return host
 
     def _stdin_script(self, stdin, name: str) -> None:
         """name이 표준 입력을 스크립트로 읽는다. <<< 글은 바로 읽고, 히어독과 물려받은 입력에는 이름만 적어 둔다."""
@@ -951,17 +975,34 @@ def _reads_stdin(texts, names, first: int, k: int) -> bool:
     """k번째 낱말의 셸이 이 명령의 표준 입력을 읽는 자리에 있는가: bash, sudo -u app bash, docker exec -i app bash.
     인자로 적힌 이름(tee /etc/bash, gh --label bash)은 셸이 아니다."""
     for i in range(first, k):
-        if names[i] in _CONTAINERS:
-            return "exec" in texts[i:k] or "run" in texts[i:k]
+        if names[i] in _CONTAINERS or names[i] in ("chroot", "arch-chroot"):
+            if names[i] in _CONTAINERS:                    # docker exec [옵션] 컨테이너 [옵션] [--] 명령
+                i = next((j for j in range(i + 1, k) if texts[j] in ("exec", "run")), k)
+            command = _past_options(texts, _past_options(texts, i + 1) + 1)
+            return command <= k and _reads_stdin(texts, names, command, k)
         if not (names[i] in _RUNNERS and names[i] != "xargs" or texts[i][:1] == "-" or texts[i][:1].isdigit()
                 or _ASSIGNMENT.match(texts[i]) or i > first and texts[i - 1][:1] == "-"):
             return False
     return True
 
 
+def _past_options(texts, k: int) -> int:
+    """docker·kubectl·chroot의 옵션과 그 값을 지난 자리."""
+    while k < len(texts) and len(texts[k]) > 1 and texts[k][0] == "-":
+        text = texts[k]
+        k += 1
+        if text == "--":
+            break
+        if text.startswith("--"):
+            k += "=" not in text and text not in _SWITCHES
+        else:
+            k += _TAKES_VALUE.fullmatch(text) is not None
+    return k
+
+
 def _script_word(texts, k: int) -> int:
     """셸 이름 다음(k)부터 옵션을 읽어 -c가 실행할 스크립트 낱말의 번호를 돌려준다. -c가 없으면 낱말 수를 돌려주고,
-    그 가운데 표준 입력에서 스크립트를 읽는 꼴(-s이거나 파일 이름이 없다)이면 -1을 돌려준다."""
+    그 가운데 표준 입력에서 스크립트를 읽는 꼴(-s이거나 파일 이름이 없거나 /dev/stdin이다)이면 -1을 돌려준다."""
     runs_text = from_stdin = False
     while k < len(texts) and texts[k][:1] in ("-", "+"):
         text = texts[k]
@@ -978,7 +1019,7 @@ def _script_word(texts, k: int) -> int:
             k += text.count("o") + text.count("O")     # -o pipefail, -euo pipefail: 이름을 하나씩 더 받는다
     if runs_text:
         return k
-    return -1 if from_stdin or k >= len(texts) else len(texts)
+    return -1 if from_stdin or k >= len(texts) or texts[k] in _STDIN else len(texts)
 
 
 def _skip_ssh_options(texts, k: int) -> int:

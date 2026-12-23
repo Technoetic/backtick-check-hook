@@ -408,7 +408,15 @@ class NestedScriptTests(unittest.TestCase):
                       "timeout -k 5 30 bash", "time -p bash", "docker exec -i app bash", "sudo docker compose exec -T app sh", "docker run -i img sh -s",
                       "docker run -i --entrypoint sh img", "kubectl exec -i pod -c app -- bash", "wsl -d box -- bash", "bash -c bash", "eval sh",
                       "ssh host", "ssh -T -p 22 user@host", "ssh host bash", "ssh host 'bash -s' -- a", "ssh host 'cd x && sudo bash'",
-                      "ssh host docker exec -i app sh", "ssh host 'cat | bash'", "if bash", "f () { bash"):
+                      "ssh host docker exec -i app sh", "ssh host 'cat | bash'", "if bash", "f () { bash",
+                      # 옵션을 담은 변수, 값을 받는 옵션, 진입점, 표준 입력을 파일 이름으로 준 것
+                      "ssh $SSH_OPTS user@host", "ssh ${SSH_OPTS} -p 22 user@host bash -s", "ssh \"${SSH_OPTS[@]}\" $HOST", "ssh $A $B user@host",
+                      "docker exec -i -u root -w /x --env A=1 app bash", "docker exec -itu root app bash", "docker exec -uroot -i app env A=1 bash",
+                      "docker run --rm -i -v a:b --user=me img bash -s", "docker compose -f x.yml run --rm app sh", "docker exec -i app sudo bash",
+                      "docker run -i --entrypoint /bin/bash -v a:b img", "docker run -i --entrypoint=sh img -s -- a",
+                      "docker run -i --entrypoint \"\" img bash", "kubectl -n ns exec -i deploy/app -- sh", "kubectl run x --rm -i --image=b -- sh",
+                      "lxc exec c1 -- bash", "sudo chroot /mnt /bin/bash", "arch-chroot -u me /mnt bash", "bash /dev/stdin a", "source /dev/stdin",
+                      ". /dev/stdin a"):
             for form in forms:
                 with self.subTest(words=words, form=form):
                     self.assertTrue(g.find_violations(form % words))
@@ -417,10 +425,22 @@ class NestedScriptTests(unittest.TestCase):
                       "docker exec -i db mysql app", "docker run -i --name bash img python3 -", "kubectl apply -n sh -f -", "xargs bash",
                       "bash script.sh", "bash -x script.sh a", "bash -n", "bash -c 'cat > f'", "bash -c", "sh -c 'mysql app'", "ssh", "ssh host python3",
                       "ssh host 'cat > f'", "ssh host 'cat > f && bash f'", "ssh host 'bash < f'", "ssh host 'date | bash'", "ssh host 'mysql sh'",
-                      "read -r x", "bash x.sh; cat"):
+                      "read -r x", "bash x.sh; cat",
+                      # 셸 이름이 옵션의 값이거나 다른 명령의 인자다
+                      "docker run --rm -i lint:stable -s bash -", "docker run --rm -i --entrypoint bash img /app/run.sh", "docker exec -i web grep bash",
+                      "docker exec -i web tee /usr/local/bin/sh", "docker run -i --entrypoint tee img /etc/bash", "docker exec -i -w bash app cat",
+                      "docker ps bash", "kubectl exec -i pod -c bash -- cat", "chroot /mnt tee /etc/bash", "ssh $HOST cat", "ssh $OPTS user@host cat",
+                      "source x.sh", ". ./sh"):
             for form in forms:
                 with self.subTest(words=words, form=form):
                     self.assertEqual(g.find_violations(form % words), [])
+        for words in ("useradd -m -s /bin/bash -c 'build user (`date`)' bob", "sudo usermod -s /bin/bash -c 'Admin `date`' bob",
+                      "docker run --rm --entrypoint sh -v a:b img x.sh -c 'a `date`'"):
+            with self.subTest(words=words):
+                self.assertEqual(g.find_violations(words), [])
+        for words in ("su -s /bin/bash -c 'echo `date`' app", "docker run --entrypoint sh -v a:b img -c 'echo `date`'"):
+            with self.subTest(words=words):
+                self.assertTrue(g.find_violations(words))
         for words in ("bash 3", "bash | cat ", "bash; cat ", "cat <<<x | bash; cat "):      # 다른 파일 번호, 다른 명령의 히어독
             with self.subTest(words=words):
                 self.assertEqual(g.find_violations(words + "<<'E'\n`date`\nE"), [])
@@ -1265,6 +1285,30 @@ E
 bash <<< 'echo `mark`'
 === here-string read by a shell, protected | dead
 bash <<< "echo '\`mark\`'"
+=== here-document for a script named /dev/stdin | ran
+bash /dev/stdin a b <<'E'
+echo `mark`
+E
+=== here-document read by source | ran
+source /dev/stdin <<'E'
+echo `mark`
+E
+=== ssh options in a variable | ran
+o='-p 22'; ssh $o user@host <<'E'
+echo `mark`
+E
+=== ssh options in an array, a remote shell | ran
+o=(-p 22); ssh "${o[@]}" host bash -s <<'E'
+echo `mark`
+E
+=== ssh options in a variable, another remote program | dead
+o='-p 22'; ssh $o user@host cat <<'E'
+echo `mark`
+E
+=== here-document for a script file behind an entry point | dead
+docker run -i --entrypoint sh img /dev/null <<'E'
+echo `mark`
+E
 === here-document for a script file | dead
 bash /dev/null <<'E'
 echo `mark`
