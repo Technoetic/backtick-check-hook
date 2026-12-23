@@ -12,9 +12,10 @@ import sys
 import unittest
 from unittest import mock
 
-from isolated_home import INSTALLER, REPO, IsolatedHome, has_short_name
+from isolated_home import INSTALLER, REPO, IsolatedHome, dispatch, has_short_name
 
 HOSTS = ("claude", "codex", "antigravity")
+PYTHON = "python" if os.name == "nt" else "python3"
 FOREIGN = {"matcher": "OtherTool", "hooks": [{"type": "command", "command": "echo foreign", "timeout": 5}]}
 VERSION = json.loads((REPO / ".claude-plugin/plugin.json").read_bytes())["version"]
 
@@ -36,7 +37,7 @@ class InstallerCase(unittest.TestCase):
             result = self.installer.main()
         self.assertEqual(result, code, (out.getvalue(), err.getvalue()))
         self.assertNotIn(str(self.h.home), out.getvalue() + err.getvalue())
-        return out.getvalue() + err.getvalue()
+        return out.getvalue() if "--json" in options else out.getvalue() + err.getvalue()
 
     def need_host(self, host):
         if host == "antigravity" and os.name == "nt" and not has_short_name(self.h.home):
@@ -84,6 +85,7 @@ class InterpreterTests(InstallerCase):
         shutil.rmtree(venv)
         pinned = Path(json.loads(self.receipt("codex").read_bytes())["python"])
         self.assertTrue(pinned.samefile(sys._base_executable))
+        self.assertIn(str(pinned).encode(), result.stdout)  # Outside the home, so in full.
         self.assertEqual(self.status("codex")["registration"], "registered")
 
     def test_unverified_base_python_is_refused_before_writing(self):
@@ -114,16 +116,6 @@ class InterpreterTests(InstallerCase):
 
 
 class SessionNoticeTests(InstallerCase):
-    def dispatch(self, host, line):
-        if os.name != "nt":
-            return [["/bin/sh", "-c", line], ["/bin/bash", "-c", line]]
-        system = Path(os.environ["SystemRoot"]) / "System32"
-        cmd = str(system / "cmd.exe")
-        shell = str(system / "WindowsPowerShell/v1.0/powershell.exe")
-        runners = ['"' + cmd + '" /C "' + line + '"', [shell, "-NoProfile", "-Command", line]]
-        # Quotes do not survive an argument list. Only Antigravity may use one, and its line has none.
-        return runners + [[cmd, "/C", line]] if host == "antigravity" else runners
-
     def outputs(self, host):
         rows = self.table(self.h.config(host), host)["SessionStart"]
         self.assertEqual(len(rows), 1)
@@ -134,7 +126,7 @@ class SessionNoticeTests(InstallerCase):
             handler, = rows
             self.assertNotIn('"', handler["command"] if os.name == "nt" else "")
         self.assertEqual((handler["type"], handler["timeout"]), ("command", 30))
-        for argv in self.dispatch(host, handler["command"]):
+        for argv in dispatch(host, handler["command"]):
             result = self.h.run(argv, b'{"hookEventName":"SessionStart","source":"startup"}')
             self.assertEqual((result.returncode, result.stderr), (0, b""))
             yield result.stdout
@@ -148,7 +140,8 @@ class SessionNoticeTests(InstallerCase):
             step, = json.loads(text)["injectSteps"]
             text = step["systemMessage"]["systemMessage"]
         self.assertEqual(len(text.strip().splitlines()), 2)
-        for expected in ("is OFF for " + host, "missing", "install.py install --host " + host, "백틱 검사가 꺼져"):
+        for expected in ("is OFF for " + host, "missing", f'"{PYTHON} install.py install --host {host}"',
+                         "download the release ZIP again", "백틱 검사가 꺼져", "릴리스 ZIP을 다시 받으면"):
             self.assertIn(expected, text)
 
     def test_notice_appears_only_when_python_or_the_runtime_is_missing(self):
@@ -168,6 +161,9 @@ class SessionNoticeTests(InstallerCase):
                 python.chmod(0o755)
                 (self.h.package(host) / "scripts" / runtime).unlink()
                 self.assert_notice(host, next(self.outputs(host)))
+                self.assertIn(runtime, self.status(host)["reason"])
+                self.assertIn("Restored 1 missing file.", self.install(host))  # As the notice says.
+                self.assertEqual(next(self.outputs(host)), b"")
 
     @unittest.skipUnless(os.name == "nt", "Windows interpreter path without a short name")
     def test_notice_with_a_quoted_interpreter(self):
@@ -314,6 +310,37 @@ class DoctorTextTests(InstallerCase):
                 self.assertEqual(lines[1], "Next steps (not problems):")
                 self.assertFalse(any(line.startswith(("Reason", "Fix")) for line in lines))
                 self.assertEqual(any("Trust review" in line for line in lines), host == "codex")
+                # Standard error comes last here.
+                self.assertEqual(lines[-1], "Testing the installed hook. This can take a minute on a slow PC.")
+
+    def test_next_steps_name_the_command_to_run(self):
+        self.install("codex")
+        start, doctor = f"{PYTHON} tools/verify_session.py start --host codex", ("doctor", "--host", "codex")
+        text = self.run_cli(*doctor)
+        self.assertIn(start, text)
+        self.assertIn(f"{PYTHON} install.py record-probe --host codex --host-version VERSION", text)
+        self.run_cli("record-probe", "--host", "codex", "--host-version", "1.2.3")
+        text = self.run_cli(*doctor)
+        self.assertNotIn(start, text)
+        self.assertIn(f"{PYTHON} install.py doctor --host codex --host-version VERSION", text)
+        self.assertNotIn("VERSION", self.run_cli(*doctor, "--host-version", "1.2.3"))
+        self.assertIn(start, self.run_cli(*doctor, "--host-version", "1.2.4"))
+
+    def test_hook_that_a_setting_switches_off_is_a_problem(self):
+        for host, key, off in (("claude", "disableAllHooks", True), ("antigravity", "enabled", False)):
+            with self.subTest(host=host):
+                self.install(host)
+                config = self.h.config(host)
+                for value in (off, not off):
+                    (config if host == "claude" else self.table(config, host))[key] = value
+                    before = self.write(host, config).read_bytes()
+                    warned = f'Warning: The hook is switched off by "{key}"' in self.install(host)
+                    self.assertEqual(self.h.configs[host].read_bytes(), before)
+                    text = self.run_cli("doctor", "--host", host, code=int(value == off))
+                    self.assertEqual((warned, f'Remove "{key}"' in text, self.status(host)["registration"]),
+                                     (True, True, "disabled") if value == off else (False, False, "registered"))
+                    for line in self.run_cli("report").splitlines():
+                        self.assertLessEqual(len(line), 100, line)
 
     def test_json_keeps_the_earlier_fields(self):
         self.install("codex")
@@ -335,8 +362,9 @@ class DoctorTextTests(InstallerCase):
         self.install("codex")
         python.unlink()
         text = self.run_cli("doctor", "--host", "codex", code=1)
-        self.assertIn("Reason: The Python this hook was installed with is missing", text)
-        self.assertRegex(text, r"Fix: +python install\.py install --host codex")
+        self.assertIn(f"Reason: The Python this hook was installed with is missing: {python}.", text)
+        self.assertEqual(self.installer.display_path(self.h.home / "py/python", full=True), "~/py/python")
+        self.assertRegex(text, rf"Fix: +{PYTHON} install\.py install --host codex")
         self.assertNotIn("Next steps", text)
         python.write_bytes(b"")
         with mock.patch.object(self.installer.subprocess, "run", return_value=mock.Mock(stdout=b"Python 3.12.1")):
@@ -345,7 +373,7 @@ class DoctorTextTests(InstallerCase):
             self.synthetic.side_effect = self.installer.subprocess.TimeoutExpired("x", 1)
             text = self.run_cli("doctor", "--host", "codex", code=1)
             self.assertIn("did not finish in time", text)
-            self.assertIn("install.py doctor", text)
+            self.assertIn(f"{PYTHON} install.py doctor", text)
 
 
 class ConfigurationErrorTests(InstallerCase):
@@ -360,6 +388,8 @@ class ConfigurationErrorTests(InstallerCase):
             ('{\n"secret": "\uac00"}'.encode("cp949"), ("line 2, column 12", "not UTF-8")),
             (b'{"secret": 1, "secret": 2}', ("Duplicate JSON key",)),
             (b'["secret"]', ("expected a JSON object",)),
+            (b'{"secret": 1, "hooks": null}', ('"hooks" must be a JSON object',)),
+            (b'{"secret": 1, "hooks": {"PreToolUse": null}}', ('"PreToolUse" must be a list',)),
         )
         for raw, expected in cases:
             with self.subTest(raw=raw):
@@ -371,6 +401,52 @@ class ConfigurationErrorTests(InstallerCase):
                 self.assertNotRegex(message, r"\w+Error")
                 self.assertEqual(path.read_bytes(), raw)
                 self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_half_of_a_surrogate_pair_is_kept(self):
+        raw = b'{"text": "\\ud83d", "\\udc00": 1}'
+        path = self.write("codex", raw)
+        self.install("codex")
+        self.run_cli("uninstall", "--host", "codex")
+        self.assertEqual(json.loads(path.read_bytes()), json.loads(raw))
+
+    def test_refusal_ends_with_the_command_for_the_same_action(self):
+        self.install("codex")
+        package = self.h.package("codex")
+        for name, content, expected in (("scripts/activity.py", b"# mine", "contents have changed: scripts/activity.py"),
+                                        ("notes.txt", b"mine", "file set has changed: notes.txt"),
+                                        ("state.json", b'{"a', "~/.codex/backtick-check-hook/state.json is damaged")):
+            path = package / name
+            before = path.read_bytes() if path.exists() else None
+            path.write_bytes(content)
+            for action in ("install", "uninstall"):
+                with self.subTest(name=name, action=action):
+                    message = self.run_cli(action, "--host", "codex", code=1)
+                    self.assertIn(expected, message)
+                    self.assertIn(f"delete that directory, then run: {PYTHON} install.py {action} --host codex", message)
+            path.unlink() if before is None else path.write_bytes(before)
+        shutil.rmtree(package)
+        self.run_cli("uninstall", "--host", "codex")
+        self.assertEqual(self.h.config("codex"), {})
+
+    def test_unreadable_counters_are_named_with_a_way_out(self):
+        self.install("claude")
+        # The version comes from the manifest here. Damage to that must not be blamed on the counters.
+        state = json.loads(self.receipt("claude").read_bytes())
+        del state["version"]
+        self.receipt("claude").write_text(json.dumps(state), encoding="utf-8")
+        (self.h.package("claude") / ".claude-plugin/plugin.json").write_bytes(b"{")
+        self.assertEqual((self.status("claude")["version"], self.status("claude")["stats"]), (None, "local"))
+        for kind, damage in (("sqlite3", lambda path: path.write_bytes(b"no database" * 50)), ("plain", Path.mkdir)):
+            with self.subTest(kind=kind):
+                path = self.h.configs["claude"].parent / f".backtick-check-hook.claude.{kind}"
+                damage(path)
+                row, = json.loads(self.run_cli("report", "--host", "claude", "--json", code=1))
+                self.assertEqual(row["stats"], "unavailable")
+                self.assertIn(f"~/.claude/{path.name} cannot be read", row["stats_reason"])
+                self.assertIn("delete the file", self.run_cli("report", code=1))
+                self.assertIn("Nothing was reset", self.run_cli("reset-stats", "--host", "claude", code=1))
+                path.rmdir() if path.is_dir() else path.unlink()
+                self.assertNotIn("cannot be read", self.run_cli("reset-stats", "--host", "claude"))
 
     def test_blank_file_counts_as_an_empty_object(self):
         for raw in (b"", b" \r\n\t", b"\xef\xbb\xbf"):
@@ -474,6 +550,22 @@ class OwnershipTests(InstallerCase):
                 self.run_cli("uninstall", "--host", host)
                 self.assertEqual(self.h.config(host), self.original(host))
 
+    def test_registration_with_a_shortened_home_is_replaced_and_removed(self):
+        for short in ("~", "$HOME", "$env:USERPROFILE"):
+            with self.subTest(short=short):
+                self.write("codex", self.original("codex"))
+                self.install("codex")
+                installed = self.h.config("codex")
+                text = json.dumps(installed, ensure_ascii=False)
+                edited = text.replace(self.h.home.as_posix() + "/.codex", short + "/.codex")
+                self.assertNotEqual(edited, text)
+                self.write("codex", edited.encode())
+                self.assertIn("Replaced 2 edited registrations", self.install("codex"))
+                self.assertEqual(self.h.config("codex"), installed)
+                self.write("codex", edited.encode())
+                self.run_cli("uninstall", "--host", "codex")
+                self.assertEqual(self.h.config("codex"), self.original("codex"))
+
     def test_handler_added_to_our_group_survives(self):
         self.install("codex")
         config = self.h.config("codex")
@@ -514,6 +606,18 @@ class OwnershipTests(InstallerCase):
                 self.assertIs(points({"command": command}, dest), expected)
         for handler in (None, "text", {}, {"command": 1}):
             self.assertFalse(points(handler, dest))
+        home, inside = self.h.home.as_posix(), ".codex/backtick-check-hook"
+        git_bash = [f"/{home[0].lower()}{home[2:]}"] if os.name == "nt" else []
+        for short in ("~", "$HOME", "${HOME}", "%USERPROFILE%", "$env:USERPROFILE", *git_bash):
+            for command, expected in (
+                (f'python "{short}/{inside}/scripts/x.py"', True), (f"python {short}/{inside}/x.py", True),
+                (f"sh {short}/{inside}-backup/x.sh", False), (f"sh {short}/other/{inside}/x.sh", False),
+                (f"sh {short}/.claude/backtick-check-hook/x.sh", False), (f"sh {short}other/{inside}/x.sh", False),
+                (f"sh /mnt{short}/{inside}/x.sh", False),
+            ):
+                with self.subTest(command=command):
+                    self.assertIs(points({"command": command}, dest), expected)
+        self.assertTrue(points({"command": f'sh "$HOME"/{inside}/x.sh'}, dest))
         if os.name == "nt":
             self.assertTrue(points({"command": str(dest).upper() + "\\X.PS1"}, dest))
         else:

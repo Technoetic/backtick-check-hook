@@ -14,7 +14,7 @@ import sys
 import unittest
 from unittest import mock
 
-from isolated_home import IsolatedHome, MARKER, REPO, declaration, encoded_command
+from isolated_home import IsolatedHome, MARKER, REPO, declaration, dispatch, encoded_command
 from test_antigravity_backtick_guard import _make_manage_task_payload, _make_payload
 from test_bash_quote_guard import BASH, g
 from test_codex_ps_publish_hook import PROBE
@@ -455,6 +455,37 @@ class InstalledCodexTests(unittest.TestCase):
                     self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
                 else:
                     self.assertEqual(proc.stdout, b"")
+
+
+class MissingFilesTests(unittest.TestCase):
+    def test_registered_line_blocks_nothing_when_its_files_are_gone(self):
+        # An open conversation keeps the line after an uninstall. Python ends with 2 without its script.
+        command = PROBE if os.name == "nt" else BASH_CASE
+        for host, matcher, script, event in (
+            ("claude", "Bash|Monitor", "hook_runtime.py", encoded_command("Bash", BASH_CASE)),
+            ("codex", "^Bash$", "hook_runtime.py", encoded_command("Bash", command)),
+            ("antigravity", "run_command|manage_task", "antigravity_backtick_guard.py",
+             json.dumps(_make_payload(command)).encode("utf-8")),
+        ):
+            h = IsolatedHome(self)
+            package = h.package(host)
+            for gone, remove in (("installation", lambda: h.manage("uninstall", host)),
+                                 ("directory", lambda: shutil.rmtree(package)),
+                                 ("script", (package / "scripts" / script).unlink)):
+                h.install(host)
+                line = h.declared(host, "PreToolUse", matcher)["command"]
+                remove()
+                runners = [[BASH, "-c", line]] if host == "claude" else dispatch(host, line)
+                if host == "antigravity" and os.name == "nt":
+                    del runners[1]  # This line is written for cmd alone, not for PowerShell.
+                for argv in runners:
+                    with self.subTest(host=host, gone=gone, argv=argv):
+                        proc = h.run(argv, event)
+                        self.assertEqual(proc.stdout, b"")
+                        if host == "claude":  # Any other status than 2 lets the command run.
+                            self.assertNotEqual(proc.returncode, 2, proc.stderr)
+                        else:
+                            self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 class InstallRoundtripTests(unittest.TestCase):

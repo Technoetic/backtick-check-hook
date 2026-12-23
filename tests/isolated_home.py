@@ -84,6 +84,18 @@ def has_short_name(path):
     return 0 < ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 1024) < 1024 and " " not in buffer.value
 
 
+def dispatch(host, line):
+    """Every way in which Codex or Antigravity hands a registered line to a shell."""
+    if os.name != "nt":
+        return [["/bin/sh", "-c", line], ["/bin/bash", "-c", line]]
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    cmd = str(system / "cmd.exe")
+    shell = str(system / "WindowsPowerShell/v1.0/powershell.exe")
+    runners = ['"' + cmd + '" /C "' + line + '"', [shell, "-NoProfile", "-Command", line]]
+    # Quotes do not survive an argument list. Only Antigravity may use one, and its line has none.
+    return runners + [[cmd, "/C", line]] if host == "antigravity" else runners
+
+
 def declaration(doc, host, event, matcher):
     entries = doc["backtick-check-hook" if host == "antigravity" else "hooks"][event]
     matching = [handler for group in entries if group["matcher"] == matcher

@@ -21,6 +21,7 @@ import textwrap
 NAME = "backtick-check-hook"
 ROOT = Path(__file__).resolve().parent
 ON_WINDOWS = os.name == "nt"
+PYTHON = "python" if ON_WINDOWS else "python3"  # As the user types it.
 WINDOWS_SHELL = Path(os.environ.get("SystemRoot", "/")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 PAYLOADS = {
     "claude": ("scripts/bash_quote_guard.py", "scripts/ps_publish_guard.py", ".claude-plugin/plugin.json"),
@@ -35,6 +36,11 @@ NOTICE = "session_notice.txt"  # Written by the installer, like the receipt. scr
 TEMP_PREFIX = "." + NAME + "-"
 MIN_PYTHON = (3, 11)
 PYTHON_REQUIREMENT = "Python 3.11 or newer is required for these hooks."
+LITTER = (".ds_store", "thumbs.db", "desktop.ini")  # File managers leave these in any directory.
+# Python ends with 2 when its script is gone, and Codex reads 2 as a block. An open conversation keeps
+# this line after the hook is removed. cmd and PowerShell read it alike.
+RUN_IF_PRESENT = ("import os,sys;p=sys.argv[1];os.path.isfile(p) and "
+                  "exec(compile(open(p,'rb').read(),p,'exec'),{'__name__':'__main__','__file__':p})")
 
 
 class InstallError(Exception):
@@ -45,15 +51,15 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def json_bytes(obj):
-    return (json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+def json_bytes(obj, errors="strict"):
+    return (json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8", errors)
 
 
 def unique_keys(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise InstallError("Duplicate JSON key; inspect the configuration.")
+            raise InstallError("Duplicate JSON key. Keep one of the two, then run this again.")
         result[key] = value
     return result
 
@@ -108,15 +114,18 @@ def installed_version(dest, state):
     """Receipts have named the version since 0.4.0. The Claude payload also holds its manifest."""
     if isinstance(state.get("version"), str):
         return state["version"]
-    manifest = dest / ".claude-plugin/plugin.json"
-    return read_object(manifest.read_bytes(), "plugin.json").get("version") if manifest.is_file() else None
+    try:
+        return read_object((dest / ".claude-plugin/plugin.json").read_bytes(), "plugin.json").get("version")
+    except (OSError, InstallError):
+        return None
 
 
-def display_path(path):
+def display_path(path, full=False):
+    """Shorten the home directory. Outside it only the name is shown, or the full path of a Python we chose."""
     try:
         return "~/" + path.relative_to(Path.home()).as_posix()
     except ValueError:
-        return path.name
+        return str(path) if full else path.name
 
 
 def explain(exc):
@@ -196,7 +205,7 @@ def pinned_python():
             raise InstallError("This is a virtual environment and its base Python could not be verified. Run the "
                                "installer with a regular Python 3.11 or newer that is not a virtual environment.")
         notes.append("This is a virtual environment. Registered its base Python instead: "
-                     + display_path(Path(executable)))
+                     + display_path(Path(executable), full=True))
     base = Path(sys.base_prefix)
     if (base / "conda-meta").is_dir() and not (base / "condabin").is_dir():
         notes.append(f"Warning: this Python belongs to the conda environment {base.name}. "
@@ -278,16 +287,18 @@ def session_notice(host):
     # Codex rejects plain text that begins like JSON, so the usual bracketed marker cannot come first.
     text = (f"backtick-check-hook: the backtick check is OFF for {host}, because the Python it was installed with "
             f'(or its script) is missing. Tell the user to run "{install_command(host)}" again with a working '
-            "Python 3.11 or newer.\n"
+            "Python 3.11 or newer, in the folder where the package was unpacked. If that folder is gone, download "
+            "the release ZIP again.\n"
             f"backtick-check-hook: 설치할 때 쓴 Python(또는 검사 스크립트)이 없어 {host}의 백틱 검사가 꺼져 있습니다. "
-            f'동작하는 Python 3.11 이상으로 "{install_command(host)}"를 다시 실행하라고 사용자에게 알리세요.\n')
+            f'동작하는 Python 3.11 이상으로 "{install_command(host)}"를 다시 실행하라고 사용자에게 알리세요. '
+            "패키지를 푼 폴더에서 실행하고, 폴더가 없으면 릴리스 ZIP을 다시 받으면 됩니다.\n")
     if host == "antigravity":
         text = json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text.strip()}}]}) + "\n"
     return text.encode("utf-8")
 
 
-def install_command(host):
-    return f"python install.py install --host {host}"
+def install_command(host, action="install"):
+    return f"{PYTHON} install.py {action} --host {host}"
 
 
 def installed_files(host, dest, python):
@@ -319,7 +330,7 @@ def installed_files(host, dest, python):
             interpreter = quoted_path(python, powershell=True)
             command = powershell + quoted_path(dest / script, powershell=True) + " -Installed -PythonPath " + interpreter
         else:
-            command = f"{interpreter} -I -S -X utf8 -B {quoted_path(runtime, powershell=True)}"
+            command = f'{interpreter} -I -S -X utf8 -B -c "{RUN_IF_PRESENT}" {quoted_path(runtime, powershell=True)}'
         session = (powershell + quoted_path(dest / "scripts/session_check.ps1", powershell=True) +
                    f" {interpreter} {runtime.name}")
     elif ON_WINDOWS:
@@ -338,8 +349,7 @@ def installed_files(host, dest, python):
         session = f"{powershell}{scripts}/session_check.ps1 {interpreter} {runtime.name}"
     else:
         command = shlex.join([str(python), "-I", "-X", "utf8", "-B", "-S", str(runtime)])
-        if host == "antigravity":
-            command += " --shell=bash 2>/dev/null || exit 0"
+        command += " --shell=bash 2>/dev/null || exit 0" if host == "antigravity" else " || exit 0"
         session = shlex.join(["/bin/sh", "-c", '[ -x "$1" ] && [ -r "$2" ] || cat "$3"; exit 0', "sh",
                               str(python), str(runtime), str(dest / NOTICE)])
     check, start = ({"type": "command", "command": line, "timeout": 30} for line in (command, session))
@@ -354,7 +364,8 @@ def registrations(config, host):
     key = NAME if host == "antigravity" else "hooks"
     table = config.setdefault(key, {})
     if not isinstance(table, dict):
-        raise InstallError("The host hook table must be a JSON object.")
+        raise InstallError(f'{display_path(location(host))}: "{key}" must be a JSON object. '
+                           "Correct it, then run this again.")
     return table
 
 
@@ -368,16 +379,20 @@ def handlers(table):
 
 
 def points_here(handler, dest):
-    """Whether a handler names a path inside our installation directory, in any spelling an installer wrote."""
+    """Whether a handler names a path inside our installation directory, as an installer or a person spells it."""
     command = handler.get("command") if isinstance(handler, dict) else None
     if not isinstance(command, str):
         return False
     encoded = re.escape(base64.b64encode(dest.as_posix().encode("utf-8")).decode("ascii"))
     if re.search(rf"(?<![A-Za-z0-9+/]){encoded}(?![A-Za-z0-9+/=])", command):
         return True
-    here = dest.as_posix()
+    here, home = dest.as_posix(), Path.home().as_posix()
     if ON_WINDOWS:
-        command, here = command.replace("\\", "/").casefold(), here.casefold()
+        command, here, home = (text.replace("\\", "/").casefold() for text in (command, here, home))
+        command = re.sub(r"(?<![\w./~:-])/([a-z])/", r"\1:/", command)  # Git Bash writes C:/ as /c/.
+    # Write out the home directory. ~name and $HOMES are something else, so a slash has to follow.
+    command = re.sub(r"(?<![\w./~-])(~|\$\{?(env:)?(HOME|USERPROFILE)\}?|%USERPROFILE%)\"?(?=/)", lambda _: home,
+                     command, flags=re.IGNORECASE)
     for path in {here, here.replace("'", "'\"'\"'")}:  # The second form is inside shlex quotes.
         if re.search(r"(?<![\w./~-])" + re.escape(path) + "/", command):
             return True
@@ -419,36 +434,54 @@ def compare(removed, owned):
     return len(edited), max(0, len(expected) - len(removed))
 
 
-def add_owned(table, owned):
+def add_owned(table, owned, where):
     for event, rows in owned.items():
         current = table.setdefault(event, [])
         if not isinstance(current, list):
-            raise InstallError("Invalid event declaration.")
+            raise InstallError(f'{where}: "{event}" must be a list of hooks. Correct it, then run this again.')
         current.extend(copy.deepcopy(rows))
 
 
-def load_state(dest, host):
+def switched_off(config, host):
+    """The reason and the fix if a setting keeps the registered hook from running."""
+    where = display_path(location(host))
+    if host == "claude" and config.get("disableAllHooks") is True:
+        setting = '"disableAllHooks"'
+    elif host == "antigravity" and registrations(config, host).get("enabled") is False:
+        setting = f'"enabled" under "{NAME}"'
+    else:
+        return None
+    return (f"The hook is switched off by {setting} in {where}. Commands are not checked.",
+            f"Remove {setting} from {where}, then start a new session.")
+
+
+def load_state(dest, host, action="install"):
     if not dest.exists() and not dest.is_symlink():
         return None
     where = display_path(dest)
     if dest.is_symlink() or not dest.is_dir() or not (dest / MARKER).is_file():
         raise InstallError(f"An unowned or linked installation directory is present: {where}. "
                            "Move it away, then run this again.")
-    state = read_object((dest / MARKER).read_bytes(), f"{where}/{MARKER}")
+    try:
+        state = read_object((dest / MARKER).read_bytes())
+    except InstallError:
+        state = {}  # Nobody can repair this file by hand, so its line and column would not help.
     shape = {"entries": dict, "files": dict, "python": str, "config_before": bool, "table_before": bool,
              "events_before": list}
     if (state.get("format") != 1 or state.get("host") != host
             or not all(isinstance(state.get(key), kind) for key, kind in shape.items())):
-        raise InstallError(f"Unrecognized installation receipt. {replace_advice(dest, host)}")
+        raise InstallError(f"The installation record {where}/{MARKER} is damaged or from an unknown version. "
+                           + replace_advice(dest, host, action))
     return state
 
 
-def replace_advice(dest, host):
-    return f"Save anything you added to {display_path(dest)}, delete that directory, then run: {install_command(host)}"
+def replace_advice(dest, host, action):
+    return (f"Save anything you added to {display_path(dest)}, delete that directory, "
+            f"then run: {install_command(host, action)}")
 
 
-def check_files(dest, state, host):
-    """Compare the installed files with their own receipt."""
+def check_files(dest, state, host, action="install"):
+    """Refuse files that were added or edited since the installation. Return the missing ones."""
     permitted = set(state["files"]) | {MARKER}
     expected_dirs = {p.parent for p in map(Path, permitted)} - {Path(".")}
     found = set()
@@ -456,16 +489,18 @@ def check_files(dest, state, host):
         rel = path.relative_to(dest)
         if path.is_symlink() or (path.is_dir() and rel not in expected_dirs):
             raise InstallError(f"Installation contains an unexpected directory or link: {rel.as_posix()}. "
-                               + replace_advice(dest, host))
-        if path.is_file():
+                               + replace_advice(dest, host, action))
+        if path.is_file() and path.name.lower() not in LITTER:
             found.add(rel.as_posix())
-    if found != permitted:
+    if found - permitted:
         raise InstallError(f"Installed file set has changed: {', '.join(sorted(found ^ permitted))}. "
-                           + replace_advice(dest, host))
-    edited = [name for name, value in state["files"].items() if digest((dest / name).read_bytes()) != value]
+                           + replace_advice(dest, host, action))
+    edited = [name for name in state["files"] if name in found
+              and digest((dest / name).read_bytes()) != state["files"][name]]
     if edited:
         raise InstallError(f"Installed file contents have changed: {', '.join(edited)}. "
-                           + replace_advice(dest, host))
+                           + replace_advice(dest, host, action))
+    return sorted(permitted - found)
 
 
 @contextmanager
@@ -510,9 +545,8 @@ def change(host, action):
         target = config_file(cfg)
         raw = read_config(target)
         config = read_object(raw, display_path(cfg)) if raw is not None else {}
-        old = load_state(dest, host)
-        if old:
-            check_files(dest, old, host)
+        old = load_state(dest, host, action)
+        lost = check_files(dest, old, host, action) if old else []
         key = NAME if host == "antigravity" else "hooks"
         had_table = key in config
         table = registrations(config, host)
@@ -547,17 +581,21 @@ def change(host, action):
                    "config_before": had_config, "table_before": had_table, "events_before": events_before}
             if old and "last_probe" in old:
                 new["last_probe"] = old["last_probe"]
-            add_owned(table, entries)
+            add_owned(table, entries, display_path(cfg))
             drop_emptied(table, events, events_before)  # An older version may have used an event this one does not.
             same_registration = old and old["entries"] == entries and not edited and not missing
-            if new == old and same_registration:
-                return [*messages, f"Already up to date (version {new['version']})."]
+            off = switched_off(config, host)
+            off = [f"Warning: {off[0]} The installer does not change that setting."] if off else []
+            if new == old and same_registration and not lost:
+                return [*messages, f"Already up to date (version {new['version']}).", *off]
+            if lost:
+                messages.append(f"Restored {count(len(lost), 'missing file')}.")
             if old and edited:
                 messages.append(f"Replaced {count(edited, 'edited registration')} in {display_path(cfg)}.")
             elif old and missing:
                 messages.append(f"Restored {count(missing, 'missing registration')} in {display_path(cfg)}.")
             messages.append(f"Installed version {new['version']}.")
-            messages.extend(next_steps(host, same_registration))
+            messages.extend((*next_steps(host, same_registration), *off))
         elif not old and not removed:
             return ["Nothing was installed."]
         elif old and removed:
@@ -576,7 +614,8 @@ def change(host, action):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(data)
             replacement = Path(near) / "settings"
-            replacement.write_bytes(raw if unchanged else json_bytes(config))
+            # Half of a surrogate pair has no UTF-8 form. Python's escape for it is also the JSON escape.
+            replacement.write_bytes(raw if unchanged else json_bytes(config, "backslashreplace"))
             if target.exists():
                 shutil.copymode(target, replacement)
             else:
@@ -713,8 +752,9 @@ PROBE_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 def describe_probe(result, probe):
     """A manual probe applies only to the exact installation and running host."""
     steps = result["next_steps"]
+    start = f"{PYTHON} tools/verify_session.py start --host {result['host']}"
     if probe is None:
-        steps.append("Host probes unrecorded. Run the three probes in a fresh host session.")
+        steps.append(f"Host probes unrecorded. Get three lines to paste into a new session: {start}")
         return
     probe = probe if isinstance(probe, dict) else {}
     try:
@@ -723,14 +763,14 @@ def describe_probe(result, probe):
         result["last_probe_utc"] = probe["utc"]
     except (TypeError, ValueError, argparse.ArgumentTypeError):
         result["host_probe"] = "stale"
-        steps.append("Incomplete or legacy probe receipt. Repeat the manual host probes.")
+        steps.append(f"Incomplete or legacy probe receipt. Repeat the manual host probes: {start}")
         return
     if result["host_version"]:
         result["version_drift"] = result["host_version"] != probe["version"]
     if (result["version_drift"] or result["files_sha256"] != probe.get("files")
             or result["declarations_sha256"] != probe.get("declarations")):
         result["host_probe"] = "stale"
-        steps.append("Host version, files or declaration changed or missing. Repeat the manual host probes.")
+        steps.append(f"Host version, files or declaration changed or missing. Repeat the manual host probes: {start}")
     elif result["synthetic"] != "passed" or result["version_source"] != "operator-running-host":
         result["host_probe"] = "unverified"
     else:
@@ -752,23 +792,27 @@ def diagnose(host):
                         "directory is gone.", install, None)
             return "not-installed", "Registration not installed.", install, None
         try:
-            check_files(dest, state, host)
+            lost = check_files(dest, state, host)
         except InstallError as exc:
             return "changed", str(exc), None, state
+        if lost:
+            return "changed", f"Installed files are missing: {', '.join(lost)}.", install, state
         edited, missing = compare(removed, state["entries"])
         if edited or missing:
             return ("changed", f"The registration in {display_path(cfg)} differs from the installed one: "
                     f"{edited} edited, {missing} missing.", install, state)
         python = Path(state["python"])
         if not python.is_file():
-            return ("missing-python", f"The Python this hook was installed with is missing: {display_path(python)}. "
+            return ("missing-python", "The Python this hook was installed with is missing: "
+                    f"{display_path(python, full=True)}. "
                     "Commands are not checked.", f"{install}  (with a working Python 3.11 or newer)", state)
         files, expected = installed_files(host, dest, python)
         if state["entries"] != expected or state["files"] != {name: digest(data) for name, data in files.items()}:
             version = installed_version(dest, state)
             return ("other-version", f"The installed {f'version {version}' if version else 'version, from before 0.4.0,'} "
                     f"differs from this package ({package_version()}).", install, state)
-        return "registered", None, None, state
+        off = switched_off(config, host)
+        return ("disabled", *off, state) if off else ("registered", None, None, state)
     except Exception as exc:
         return "check-doctor", explain(exc), None, state
 
@@ -812,26 +856,23 @@ def examine(host, selected_version, record=False):
         limits.append("The running host's cmd dispatch mode is unmeasured. Synthetic probes cover raw and argument-list dispatch.")
     if host != "claude" and not ON_WINDOWS:
         limits.append("POSIX host shell selection is unmeasured. Routing uses Bash.")
-    if not version:
-        steps.append("Running host version unknown. Supply --host-version from that host.")
-    elif not selected_version:
-        steps.append("On-disk version only. Supply the running host version after a restart or upgrade.")
     if status == "registered":
         python = Path(state["python"])
         try:
             shown = subprocess.run([str(python), "-I", "-X", "utf8", "-B", "--version"],
                                    capture_output=True, check=True, timeout=5)
             shown = (shown.stdout or shown.stderr).decode("ascii").strip()
-            result["python"] = {"executable": display_path(python), "version": shown}
+            result["python"] = {"executable": display_path(python, full=True), "version": shown}
             major_minor = re.match(r"Python (\d+)\.(\d+)", shown)
             if not major_minor or tuple(map(int, major_minor.groups())) < MIN_PYTHON:
                 return finish("Registered interpreter: " + PYTHON_REQUIREMENT, install_command(host))
+            print("Testing the installed hook. This can take a minute on a slow PC.", file=sys.stderr, flush=True)
             if synthetic(host, state["entries"], dest):
                 result["synthetic"] = "passed"
             else:
                 reason, fix = "The installed hook gave a wrong answer to a test command.", install_command(host)
         except subprocess.TimeoutExpired as exc:
-            reason, fix = explain(exc), f"python install.py doctor --host {host}"
+            reason, fix = explain(exc), install_command(host, "doctor")
         except (OSError, ValueError, InstallError, subprocess.SubprocessError) as exc:
             reason = ("The registered Python does not run." if isinstance(exc, subprocess.CalledProcessError)
                       else explain(exc))
@@ -852,6 +893,12 @@ def examine(host, selected_version, record=False):
         finally:
             tmp.unlink(missing_ok=True)
     describe_probe(result, state.get("last_probe"))
+    if not selected_version:
+        purpose, action = "When all three lines pass, record them", "record-probe"
+        if result["host_probe"] == "unverified":  # A probe of this very installation is on record.
+            purpose, action = "Compare it with the recorded one", "doctor"
+        steps.append(("On-disk version only." if version else "Running host version unknown.")
+                     + f" {purpose}: {install_command(host, action)} --host-version VERSION")
     return finish(reason, fix)
 
 
@@ -877,6 +924,17 @@ def print_examination(result):
         print(f"Manual probe recorded for host version {result['last_probe_version']} at {result['last_probe_utc']}.")
 
 
+def statistics_advice(activity, directory, host, reset):
+    """Name the counter file that cannot be read."""
+    path = activity["database"](directory, host)
+    try:
+        activity["plain"](directory, host)
+    except Exception:
+        path = path.with_suffix(".plain")
+    return (f"{'Nothing was reset. ' if reset else ''}The counters in {display_path(path)} cannot be read. Close the "
+            "host and run this again. If that does not help, delete the file. Counting then starts again at zero.")
+
+
 def report(host, as_json, reset=False):
     activity = runpy.run_path(str(ROOT / "scripts/activity.py"))
     switches = [name for name in (activity["DISABLE"], "BACKTICK_CHECK_SYNTHETIC") if os.environ.get(name) == "1"]
@@ -884,13 +942,17 @@ def report(host, as_json, reset=False):
     for name in ([host] if host else PAYLOADS):
         status, reason, fix, state = diagnose(name)
         row = {"host": name, "registration": status, "version": None, "reason": reason, "fix": fix}
+        directory = None
         try:
+            directory = location(name).parent
             if state:
-                row["version"] = installed_version(location(name).parent / NAME, state)
-            row.update(activity["totals"](location(name).parent, name, reset=reset))
+                row["version"] = installed_version(directory / NAME, state)
+            row.update(activity["totals"](directory, name, reset=reset))
             row["stats"] = "disabled" if switches else "local"
         except Exception:
             row["stats"] = "unavailable"
+            if directory:
+                row["stats_reason"] = statistics_advice(activity, directory, name, reset)
         rows.append(row)
     if as_json:
         print(json.dumps(rows, ensure_ascii=True))
@@ -907,10 +969,15 @@ def report(host, as_json, reset=False):
                   f"{row['error']:>7} {row['timeout']:>7} ", row["last_utc"] or "-")
         print("Checked = allowed + denied. Registration does not confirm host trust or execution.")
         for row in rows:
+            notes = []
             if row["reason"] and row["registration"] != "not-installed":
-                print(textwrap.fill(f"{row['host']}: {row['reason']}", 100, subsequent_indent="  "))
+                notes.append(f"{row['host']}: {row['reason']}")
                 if row["fix"]:
-                    print("  Fix:", row["fix"])
+                    notes.append(f"  Fix: {row['fix']}")
+            if "stats_reason" in row:
+                notes.append(f"{row['host']}: {row['stats_reason']}")
+            for note in notes:
+                print(textwrap.fill(note, 100, subsequent_indent="  ", break_on_hyphens=False))
         for name in switches:
             print(f"Statistics are off in this environment: {name}=1.")
     return int(any(row["stats"] == "unavailable" for row in rows))

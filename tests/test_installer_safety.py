@@ -275,7 +275,7 @@ class InstallerSafety:
 
     # Installed files that are not what the receipt says
 
-    def test_changed_extra_or_missing_files_stop_uninstall_and_upgrade(self):
+    def test_changed_or_extra_files_stop_uninstall_and_upgrade(self):
         self.prepare(True, True)
         names = [name for name in tree(self.package) if (self.package / name).is_file()]
         self.assertGreater(len(names), 4)
@@ -288,12 +288,14 @@ class InstallerSafety:
         for name in names:
             path = self.package / name
             original = path.read_bytes()
-            if name != "state.json":
-                path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
-                refuse_both("changed " + name)
-            path.unlink()
-            refuse_both("missing " + name)
+            path.write_bytes(b'{"format"' if name == "state.json" else bytes([original[0] ^ 1]) + original[1:])
+            refuse_both("changed " + name)
             path.write_bytes(original)
+        path = self.package / "state.json"
+        original = path.read_bytes()
+        path.unlink()
+        refuse_both("missing state.json")
+        path.write_bytes(original)
         for name in ("extra.txt", "scripts/extra.py"):
             path = self.package / name
             path.write_bytes(b"mine")
@@ -305,6 +307,32 @@ class InstallerSafety:
         extra.rmdir()
         self.change("uninstall")
         self.assertFalse(self.package.exists())
+
+    def test_missing_files_stop_neither_repair_nor_uninstall(self):
+        config = self.foreign(self.registered())
+        self.write(standard(config))
+        self.change("install")
+        package, settings = tree(self.package), self.read()
+        names = [name for name in package if (self.package / name).is_file() and name != "state.json"]
+        for name in names:
+            with self.subTest(name):
+                (self.package / name).unlink()
+                self.change("install")
+                self.assert_unchanged(package, settings)
+        for name in names:
+            (self.package / name).unlink()
+        self.change("uninstall")
+        self.assertFalse(self.package.exists())
+        self.assertEqual(self.read(), standard(config))
+
+    def test_files_that_a_file_manager_leaves_are_ignored(self):
+        for action in ("install", "uninstall"):
+            with self.subTest(action=action):
+                self.change("install")
+                for name in (".DS_Store", "scripts/Thumbs.db", "scripts/desktop.ini"):
+                    (self.package / name).write_bytes(b"icons")
+                self.change(action)
+                self.assertEqual(self.package.exists(), action == "install")
 
     def test_a_directory_of_another_owner_is_not_replaced(self):
         self.package.mkdir(parents=True)
