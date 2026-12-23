@@ -1222,8 +1222,10 @@ class RealBashTests(unittest.TestCase):
                 self.assertEqual(ran, kind == "ran", "bash disagrees with the expectation: %r" % text)
 
     def test_curated_cases_agree_with_bash(self):
-        results = run_in_bash([text for _name, text, _ran in CURATED])
-        for (name, text, expected), (ran, other) in zip(CURATED, results):
+        # macOS의 Bash 3.2는 $( ) 안에서 case의 짝 없는 )를 읽지 못해 그 글을 아예 실행하지 않는다
+        cases = [case for case in CURATED if BASH_VERSION >= (4, 0) or case[0] != "case inside $("]
+        results = run_in_bash([text for _name, text, _ran in cases])
+        for (name, text, expected), (ran, other) in zip(cases, results):
             with self.subTest(name=name):
                 self.assertEqual(other, "", "the case itself failed in bash: %r" % text)
                 self.assertEqual(ran, expected, "bash disagrees with the expectation: %r" % text)
