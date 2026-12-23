@@ -10,7 +10,7 @@
 
 **Bash**
 
-- Scripts passed to `bash -c`, `sh -c`, `eval` and `ssh` are read as the receiving shell reads them, up to three levels. So is text that `bash`, `sh`, `ssh` or `docker exec` gets from a quoted here-document or `<<<`. When such a script is blocked, the message suggests what works there.
+- Scripts passed to `bash -c`, `sh -c`, `eval` and `ssh` are read as the receiving shell reads them, up to three levels. So is text that `bash`, `sh`, `ssh`, `docker exec` or `chroot` gets from a quoted here-document or `<<<`. When such a script is blocked, the message suggests what works there.
 - Rare forms are read correctly: a `case` right after `if ((1)) then` without a semicolon, `if((1))` without a blank, the subscript in `${#name[1]}`, and a backslash in a double-quoted here-document delimiter.
 - Reading stops after 3 seconds, and the decision uses what was found until then.
 - Doubled backslashes are halved only on Windows, where the launcher of Git Bash does it.
@@ -31,17 +31,18 @@
 
 **Installer**
 
-- Registers a Python that lasts: the base interpreter instead of a virtual environment, with a warning for conda environments. Codex and Antigravity announce a missing Python when a conversation starts.
+- Registers a Python that lasts: the base interpreter instead of a virtual environment, with a warning for conda environments. Codex and Antigravity announce a missing Python or checker file when a conversation starts.
 - `doctor` prints a result, a reason and a fix, and reports a hook that your settings switch off. `--json` gives the old machine-readable form. `report` shows the installed version and one of seven states.
-- `uninstall` removes registrations that you edited, even with `$HOME`, `~` or `/c/` in the path, and those left after the installation directory was deleted. A settings file that is a link stays a link. Error messages name the file, line and column, never the content.
+- `uninstall` removes registrations that you edited, even with `$HOME`, `$CODEX_HOME`, `~` or `/c/` in the path, and those left after the installation directory was deleted. It reports hooks that still name the package. A settings file that is a link stays a link. Error messages name the file, line and column, never the content.
 - `install` restores missing files, and `uninstall` works without them. If you edited or added files, the message gives the command that finishes the job.
 - Every hook has a limit of 30 seconds. On a busy PC the old 15 seconds could end the check before it decided.
 
 **Tools and tests**
 
+- `record-probe` warns when the last session test did not show three times `PASS`.
 - New: `tools/check_upgrade.py`, `tools/live_check.py`, and `--baseline` and `--host` for `tools/benchmark.py`. `tools/verify_session.py` prints a request to paste, and its `status` shows the results even after ten minutes.
 - One table pins each reading rule of the Bash checker. Its commands were compared with Bash 5.3.
-- CI adds macOS and updates from 0.2.0 and 0.3.0. A new push cancels the older run of its branch.
+- CI adds macOS and updates from 0.2.0 and 0.3.0. A new push cancels the older run of its branch, except on main and tags.
 
 **When you update:** Codex asks for trust again, for two hooks. Uninstall before you go back to 0.3.0 or older.
 

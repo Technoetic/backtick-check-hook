@@ -66,7 +66,7 @@ def emit(host, reason):
 def main(host, shell, extract=None):
     command = None
     try:
-        payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig", "replace"))
         if extract:
             command, shell = extract(payload, shell)
             if not command:

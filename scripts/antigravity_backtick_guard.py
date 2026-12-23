@@ -15,11 +15,8 @@
      통과시킨다. (ps_publish_guard.py와 기본 모드의 bash_quote_guard.py 모두 백틱이 없으면 막지 않는다.)
      공식 문서에서 decision은 선택 필드이고, 생략하면(예: 빈 JSON {}) allow로 본다. 이 어댑터는 허용 의견도
      내지 않으려고 표준 출력을 비워 실행 정책(Turbo·Auto·Default·Request Review)의 기본 판정에 그대로 위임한다.
-  3. 명령이 실행될 셸을 고른다:
-     - 명시적 --shell=powershell|bash CLI 인자가 있으면 그 값을 따른다.
-     - Windows(sys.platform == "win32")에서는 기본 PowerShell 실행 환경에 맞춰
-       toolCall.args의 Shell/shell 힌트를 무시하고 PowerShell(ps_publish_guard.py)을 쓴다.
-     - 그 밖의 OS에서는 toolCall.args의 Shell/shell 힌트(있다면) 또는 기본 Bash(bash_quote_guard.py)를 쓴다.
+  3. 검사기를 고른다. --shell=powershell|bash가 있으면 그 값이고, 없으면 Windows는 PowerShell, 그 밖에는 Bash다.
+     toolCall.args의 Shell 힌트는 보지 않는다. Windows의 호스트는 힌트와 상관없이 PowerShell로 실행한다.
   4. 설치 공용 어댑터에서 해당 검사기를 --raw --block-code=42로 실행해 문자열을 표준 입력으로 넘긴다.
      종료 코드가 정확히 42일 때만 {"decision": "deny", "reason": "<검사기 stderr>"}를 돌려준다.
      그 밖의 종료 코드(0, 파일 없음 2, 예외, 타임아웃)와 어댑터 자신의 오류는 모두 빈 출력(종료 0)으로
@@ -28,7 +25,6 @@
 """
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -70,36 +66,11 @@ def extract_command(payload) -> tuple[str | None, dict]:
     return None, {}
 
 
-def _normalize_shell_hint(value: str) -> str | None:
-    low = os.path.basename(value.strip().strip('"').strip("'")).lower()
-    if not low:
-        return None
-    if "powershell" in low or "pwsh" in low:
-        return "powershell"
-    if low in ("bash", "bash.exe", "sh", "sh.exe", "zsh", "dash", "ksh"):
-        return "bash"
-    return None
-
-
-def select_shell(args: dict | None, *, platform: str | None = None, override: str | None = None) -> str:
-    """명령이 실행될 셸('powershell' 또는 'bash')을 결정한다.
-
-    Windows에서는 PowerShell 실행 경로에 맞춰
-    도구 인자의 Shell/shell 힌트를 무시하고 PowerShell 검사기를 고른다.
-    """
+def select_shell(override: str | None = None) -> str:
+    """명령이 실행될 셸('powershell' 또는 'bash')."""
     if override in GUARD_FILES:
         return override
-    plat = sys.platform if platform is None else platform
-    if plat == "win32":
-        return "powershell"
-    if isinstance(args, dict):
-        for key in ("Shell", "shell"):
-            hint = args.get(key)
-            if isinstance(hint, str):
-                normalized = _normalize_shell_hint(hint)
-                if normalized:
-                    return normalized
-    return "bash"
+    return "powershell" if sys.platform == "win32" else "bash"
 
 
 def _parse_shell_override(argv: list[str]) -> str | None:
@@ -117,7 +88,7 @@ def adapter_input(payload, override):
     if not command and (name == RUN_COMMAND_TOOL or (
             name == MANAGE_TASK_TOOL and (args.get("Action") or args.get("action")) == "send_input")):
         raise ValueError("Missing command or input")
-    return command, select_shell(args, override=override)
+    return command, select_shell(override)
 
 
 if __name__ == "__main__":

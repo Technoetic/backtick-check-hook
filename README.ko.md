@@ -32,9 +32,9 @@ bash release.sh
 printf '%s' 'echo `date`' | bash
 ```
 
-- **막는 것.** Bash가 실행하는 백틱은 모두 막는다. 따옴표 밖, 큰따옴표 안, 구분자를 따옴표로 감싸지 않은 히어독이 그 자리다. `bash -c`·`sh -c`·`eval`·`ssh`에 넘긴 스크립트와, `bash`·`sh`·`ssh`·`docker exec`에 히어독이나 `<<<`로 넘긴 글은 받는 셸이 읽는 대로 세 겹까지 다시 읽는다.
+- **막는 것.** Bash가 실행하는 백틱은 모두 막는다. 따옴표 밖, 큰따옴표 안, 구분자를 따옴표로 감싸지 않은 히어독이 그 자리다. `bash -c`·`sh -c`·`eval`·`ssh`에 넘긴 스크립트와, `bash`·`sh`·`ssh`·`docker exec`·`chroot`에 히어독이나 `<<<`로 넘긴 글은 받는 셸이 읽는 대로 세 겹까지 다시 읽는다.
 - **통과시키는 것.** 작은따옴표, `$'...'`, 주석, 구분자를 따옴표로 감싼 히어독 안의 백틱과 역슬래시 하나를 붙인 백틱은 글자로 남는다. 위처럼 다른 셸에 넘긴 글은 예외다. 일부러 쓰는 명령 치환은 `$(...)`로 쓴다. 이 표기는 막지 않는다.
-- **놓치는 것.** `bash`에 파이프로 넘긴 글(`cat <<'EOF' | bash`만 읽는다), 스크립트 파일 안의 명령, 변수에 담았다가 나중에 실행하는 글은 보지 않는다. `su -c`·`trap`·`$SHELL -c`·`watch`·`parallel`·`git submodule foreach`처럼 글을 받아 셸로 실행하는 다른 명령도 마찬가지다. `$변수`나 `$(...)`가 글을 조용히 바꾸는 일도 막지 않는다. 글과 섞인 `$(...)`는 검사기를 `--strict`로 직접 실행할 때만 찾는다.
+- **놓치는 것.** `bash`에 파이프로 넘긴 글(`cat <<'EOF' | bash`만 읽는다), 스크립트 파일 안의 명령, 변수에 담았다가 나중에 실행하는 글은 보지 않는다. 묶음에 붙인 히어독(`{ bash; } <<'EOF'`)과, `ssh $옵션 $호스트`처럼 변수가 이어져 호스트를 알 수 없는 명령의 히어독도 보지 않는다. `su -c`·`trap`·`$SHELL -c`·`watch`·`parallel`·`git submodule foreach`처럼 글을 받아 셸로 실행하는 다른 명령도 마찬가지다. `$변수`나 `$(...)`가 글을 조용히 바꾸는 일도 막지 않는다. 글과 섞인 `$(...)`는 검사기를 `--strict`로 직접 실행할 때만 찾는다.
 - **지나치게 막는 것.** Windows의 Claude Code는 짧은 명령에서 연속한 역슬래시를 절반으로 줄일 때가 있다. 검사기는 원문과 줄어든 글을 모두 읽으므로 원문만 보면 안전한 명령이 막힐 수 있다. `$(cat <<'EOF')`처럼 히어독의 본문이 나오기 전에 `$( )`가 닫히면, 그 뒤의 백틱은 모두 실행되는 것으로 본다.
 - **상한.** 150겹을 넘게 겹치거나 읽는 데 3초가 넘으면 그때까지 찾은 것만으로 판정한다.
 
@@ -63,7 +63,7 @@ Invoke-RestMethod $url -Method Post -Body "run `npm test` first"
   - **그 글이 나간다.** gh·git 명령, `Set-Content`·`Add-Content`·`Out-File`·`Tee-Object`·`New-Item -Value`·`Export-Csv`, `>`·`>>`, `[IO.File]::WriteAllText` 같은 파일 쓰기가 나가는 자리다. 변수, 파이프, 함수의 매개변수, 함수가 돌려준 글을 거슬러 따라간다. `iex`·`powershell -Command`·`[scriptblock]::Create`에 넘긴 문자열은 코드로 한 번 더 읽는다.
 - **통과시키는 것.** 뜻이 분명한 이스케이프(`` `n `` `` `r`n `` `` `t `` `` `$ `` ` `` `)는 gh·git 명령에서도 통과한다. 작은따옴표와 `@'...'@`, 주석, `--%` 뒤의 백틱은 글자로 남으므로 통과한다. 변수 이름을 끊는 `` "$name`_x" ``와 줄 끝의 줄 이음도 통과한다. `Write-Host`처럼 화면에만 쓰는 글은 같은 블록에서 gh·git을 부르더라도 막지 않는다.
 - **놓치는 것.** `.ps1` 파일 안의 명령, Bash 도구에서 띄운 PowerShell, `-EncodedCommand`, 작은따옴표로 넘긴 `bash -c '...'`는 보지 않는다. `Invoke-RestMethod`·`curl.exe`처럼 gh·git·파일이 아닌 곳으로 보내는 글도 보지 않는다. `Set-Alias`로 지은 이름으로 부른 명령과 `Add-Member`로 넣은 글은 따라가지 못한다. 닫는 백틱이 없고 아는 코드 낱말도 아닌 `` `n… ``·`` `t… ``는 줄바꿈과 탭으로 본다.
-- **지나치게 막는 것.** gh·git 인자로 들어가는 글의 `` `" ``는 Windows PowerShell 5.1에서 큰따옴표가 사라져서 막는다. 검색어나 정규식에 쓴 것은 통과한다. PowerShell 7에서는 멀쩡하지만 훅은 어느 쪽이 실행할지 알 수 없다. 7에서만 되는 `` `u{1F680} ``도 막는다. 보내기 전에 바른 글로 덮어쓴 변수에 깨진 글이 한 번이라도 들어갔으면 막는다. 검색어나 조건에 쓴 깨진 글도 그 결과가 gh·git·파일로 나가면 막는다. 줄바꿈 뒤의 글이 `` `numbers ``처럼 우연히 코드 낱말이 되어도 막는다.
+- **지나치게 막는 것.** gh·git 인자로 들어가는 글의 `` `" ``는 Windows PowerShell 5.1에서 큰따옴표가 사라져서 막는다. `gh --search`나 `git log --grep`에 넘기는 검색어도 그렇다. `Select-String`이나 `-match`처럼 PowerShell 안에서만 쓰는 검색어와 정규식은 통과한다. PowerShell 7에서는 멀쩡하지만 훅은 어느 쪽이 실행할지 알 수 없다. 7에서만 되는 `` `u{1F680} ``도 막는다. 보내기 전에 바른 글로 덮어쓴 변수에 깨진 글이 한 번이라도 들어갔으면 막는다. 검색어나 조건에 쓴 깨진 글도 그 결과가 gh·git·파일로 나가면 막는다. 줄바꿈 뒤의 글이 `` `tags ``처럼 우연히 코드 낱말이 되어도 막는다.
 - **상한.** 400,000자를 넘거나 너무 깊게 겹치거나 3초 안에 다 읽지 못하면, 백틱과 gh·git·파일 쓰기가 함께 있을 때 막는다. 닫히지 않은 문자열도 그렇다. 놓치거나 지나치게 막는 꼴의 전체 목록은 [검사기의 머리말](scripts/ps_publish_guard.py)에 있다.
 
 ### 막혔을 때
@@ -82,9 +82,9 @@ python -I -X utf8 -B install.py doctor --host codex
 `--host` 값은 `claude`, `codex`, `antigravity` 중 하나다. Windows의 Python 런처를 쓰면 `python`을 `py -3`으로, Linux와 macOS에서는 `python3`로 바꾼다.
 
 - **설치기가 하는 일.** 필요한 파일을 사용자 설정 옆 `backtick-check-hook` 폴더에 복사하고, 지금 실행 중인 Python의 경로로 훅을 등록한다. 다른 설정은 그대로 둔다. 설정 파일이 링크면 링크를 남기고 대상을 고친다. ZIP을 푼 폴더는 `doctor`·`report`·`uninstall`에 필요하므로 남겨 둔다. 지웠다면 다시 받는다.
-- **Python을 옮기거나 지우면 검사가 꺼진다.** 가상 환경에서 설치하면 그 바탕이 되는 Python을 등록한다. Codex와 Antigravity는 새 대화를 시작할 때 등록된 Python이 없으면 알려 주고, Claude Code는 시작할 때마다 훅을 시험한다.
+- **Python을 옮기거나 지우면 검사가 꺼진다.** 가상 환경에서 설치하면 그 바탕이 되는 Python을 등록한다. Codex와 Antigravity는 새 대화를 시작할 때 등록된 Python이나 검사 파일이 없으면 알려 주고, Claude Code는 시작할 때마다 훅을 시험한다.
 - **업데이트.** 새 패키지에서 같은 `install` 명령을 실행한다. 먼저 제거할 필요가 없고 집계도 남는다. 훅 등록이 바뀌면 Codex에서 다시 신뢰해야 한다. v0.3.0 이하에서 올라오면 검사 훅과 시작 알림, 두 개를 신뢰한다.
-- **되돌리기.** 옛 버전으로 돌아갈 때는 `uninstall`을 먼저 실행한다. v0.3.0 이하의 설치기는 v0.4.0의 Antigravity 설치 기록을 읽지 못한다.
+- **되돌리기.** 옛 버전으로 돌아갈 때는 `uninstall`을 먼저 실행한다. v0.3.0 이하의 설치기는 v0.4.0의 Antigravity 설치 기록을 읽지 못한다. v0.3.0 이하를 쓰던 때 연 Codex 대화는 먼저 닫는다. 그 대화는 훅이 지워지면 셸 호출이 모두 막힌다.
 - **설정 사본.** 설치기는 설정을 바꾸다 실패하면 원래대로 되돌린다. 사본을 따로 만들지는 않는다. 설정에 든 비밀값이 다른 파일로 퍼지지 않게 하려는 것이다. JSON을 다시 쓰면서 들여쓰기가 바뀔 수 있으니 서식까지 지키려면 미리 복사해 둔다.
 
 ## 호스트별 동작
@@ -103,6 +103,7 @@ python -I -X utf8 -B install.py doctor --host codex
 
 - 훅을 신뢰하기 전에는 Codex가 훅을 건너뛴다. CLI는 `/hooks`, 데스크톱 앱은 **Settings → Hooks**에서 신뢰한다. 다른 창에서 신뢰했다면 Codex를 다시 시작한다.
 - Codex는 어느 셸로 실행할지를 훅에 알려 주지 않는다. Windows에서 `cmd`나 Bash로 보낼 명령도 PowerShell 규칙으로 읽으므로 판정이 맞지 않을 수 있다. 그런 명령의 글은 파일로 넘긴다.
+- Windows에서 Codex 설정 폴더나 Python의 경로에 `%`·`!`·`$`가 있으면 설치기가 거부하고, 어느 글자 때문인지 알려 준다.
 - 이미 떠 있는 프로세스에 글을 넣는 `write_stdin`은 훅을 거치지 않는다. [Codex 훅 적용 범위](https://developers.openai.com/codex/hooks/)
 
 **Antigravity** — `run_command`와 `manage_task`의 입력 전달을 검사한다. 검사기는 Codex와 같은 기준으로 고른다.
@@ -114,7 +115,7 @@ python -I -X utf8 -B install.py doctor --host codex
 
 ## 진단
 
-`doctor`는 등록 상태와 설치 파일을 확인하고, 등록된 명령에 시험 입력을 넣어 본다. 느린 PC에서는 1분쯤 걸릴 수 있다. 결과를 한 줄로 보여 주고, 문제가 있으면 `Reason`과 `Fix`를 덧붙인다. 설정에서 훅이 꺼져 있는 것도 문제로 알린다. 종료 값은 정상이면 0, 아니면 1이다. 도구에서 읽을 때는 `--json`을 붙인다.
+`doctor`는 등록 상태와 설치 파일을 확인하고, 등록된 명령에 시험 입력을 넣어 본다. 느린 PC에서는 1분쯤 걸릴 수 있다. 결과를 한 줄로 보여 주고, 문제가 있으면 이유(`Reason`)를, 실행할 명령이 있으면 그 명령(`Fix`)도 덧붙인다. 설정에서 훅이 꺼져 있는 것도 문제로 알린다. 종료 값은 정상이면 0, 아니면 1이다. 도구에서 읽을 때는 `--json`을 붙인다.
 
 `Next steps`는 문제가 아니라 남은 확인이다. 대화에서 세 줄을 확인한 뒤 `record-probe --host HOST --host-version 버전`을 실행하면 그 결과를 기록한다. 훅 파일이나 등록이 바뀌면 `doctor`가 다시 확인하라고 알린다. Claude Code와 Codex의 버전이 바뀐 것은 `doctor`에 `--host-version`으로 지금 버전을 줄 때만 알 수 있다.
 
@@ -137,6 +138,7 @@ python -I -X utf8 -B install.py reset-stats --host codex
 | missing-python | 등록된 Python이 없어 검사가 꺼져 있다. |
 | other-version | 설치된 버전이 지금 실행한 패키지와 다르다. |
 | check-doctor | 상태를 읽지 못했다. `doctor`가 이유를 알려 준다. |
+| not-installed | 설치되지 않았다. |
 
 집계는 호스트 설정 옆 `.backtick-check-hook.HOST.sqlite3`에 있다. Claude Code에서 백틱 없이 통과한 호출은 `.backtick-check-hook.claude.plain`에 한 번에 1바이트씩 더해 센다. 두 파일 모두 명령, 경로, 대화 정보를 담지 않는다. 자동 점검과 세션 확인용 세 줄은 세지 않는다.
 
@@ -193,7 +195,7 @@ GitHub의 `windows-latest`에서 같은 작업 안에 옛 버전과 새 버전�
 
 ## 제거와 문제 해결
 
-`python -I -X utf8 -B install.py uninstall --host HOST`는 등록한 훅과 설치한 파일을 지운다. 손으로 고친 등록도 이 패키지의 폴더를 가리키면 찾아서 지우고, 다른 훅은 건드리지 않는다.
+`python -I -X utf8 -B install.py uninstall --host HOST`는 등록한 훅과 설치한 파일을 지운다. 손으로 고친 등록도 이 패키지의 폴더를 가리키면 찾아서 지우고, 다른 훅은 건드리지 않는다. 패키지 이름이 든 훅이 남으면 직접 확인하라고 알린다. 열려 있던 대화는 지운 훅을 계속 부를 수 있으니 새 대화를 시작한다.
 
 - **남는 파일.** 집계 파일(`.backtick-check-hook.HOST.sqlite3`, `.backtick-check-hook.claude.plain`)은 다시 설치할 때를 위해 남긴다. 필요 없으면 호스트를 끝내고 지운다. 세션 확인 파일(`.backtick-check-hook.HOST.probe`)은 `verify_session.py clear`로 지운다.
 - **설치 폴더의 파일이 바뀌었다고 나올 때.** 설치기는 사용자가 고치거나 더한 파일을 덮어쓰거나 지우지 않는다. 안내에 나온 폴더에서 필요한 것을 옮기고 폴더를 지운 뒤, 함께 나온 명령을 실행한다. 파일이 빠지기만 했으면 `install`은 되살리고 `uninstall`은 나머지를 지운다.

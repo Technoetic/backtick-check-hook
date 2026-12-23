@@ -10,7 +10,7 @@ This package helps text survive a shell. It is not a security boundary. A comman
 
 ## What the hook reads and keeps
 
-- The checkers get the event on standard input. They use the Python standard library only, never run the command, never open the network and never store the command text.
+- The checkers get the event on standard input. They use the Python standard library only, never run the command, never open the network and never store the command text. Bash passes a very long event through a temporary file that it deletes at once.
 - The host receives the reason for a block. The reason can contain the command name and a short excerpt, and the host may keep it in its own transcript.
 - The registered Python commands ignore `PYTHON*` variables and the working directory. The plugin looks for Python on `PATH` and skips the workspace and the Microsoft Store aliases. If the only Python is inside the workspace, the check is off and the start notice says so.
 
@@ -18,7 +18,7 @@ This package helps text survive a shell. It is not a security boundary. A comman
 
 - It writes the host settings file and one directory, `backtick-check-hook`, beside it. The record `state.json` in that directory lists the SHA-256 of each installed file. `doctor` and `report` compare them. This finds an accidental change. Someone who can write to the directory can change the record as well.
 - It keeps no copy of your settings, because settings can hold secrets and a copy would spread them. If a change fails, the previous file and directory are put back.
-- Codex and Antigravity get a second hook for the start of a conversation. It looks whether the registered Python and the checker still exist and prints a notice if not. It reads nothing else.
+- Codex and Antigravity get a second hook for the start of a conversation. It looks whether the registered Python and the scripts of the check still exist and prints a notice if not. It reads nothing else.
 
 ## Local diagnostics
 

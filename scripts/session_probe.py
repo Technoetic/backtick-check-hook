@@ -42,6 +42,19 @@ def marker(path, nonce, index, outcome):
     return path.with_name(f"{path.name}.{nonce}.{index}.{outcome}")
 
 
+def results(path, nonce):
+    """(label, expected outcome, outcomes seen) for each command. Only the expected outcome on its own passes."""
+    rows = []
+    for index, expected in enumerate(EXPECTED):
+        seen = []
+        for outcome in OUTCOMES:
+            file = marker(path, nonce, index, outcome)
+            if not file.is_symlink() and file.is_file() and file.stat().st_size == 0:
+                seen.append(outcome)
+        rows.append(("PASS" if seen == [expected] else "FAIL" if seen else "MISSING", expected, seen))
+    return rows
+
+
 def observe(directory, host, command, outcome):
     """True only for a matching probe. Never record arbitrary command or event text."""
     if not isinstance(command, str) or PREFIX not in command or outcome not in OUTCOMES:

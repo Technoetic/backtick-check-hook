@@ -84,6 +84,14 @@ class LauncherTests(unittest.TestCase):
         if os.name == "posix":
             self.assertEqual(self.plain.stat().st_mode & 0o777, 0o600)
 
+    def test_only_status_42_blocks(self):
+        # Python itself ends with 1 or 2 when a script fails or is gone. That must not stop the user's work.
+        self.runtime.write_text("import re, sys\nsys.exit(int(re.search(rb'status-([0-9]+)', sys.stdin.buffer.read())[1]))\n",
+                                encoding="ascii")
+        codes = (0, 1, 2, 41, 42, 43, 255)
+        results = self.launch_all([(encoded_command("Bash", f"echo {TICK}status-{code}{TICK}"), {}) for code in codes])
+        self.assertEqual([p.returncode for p in results], [2 if code == 42 else 0 for code in codes])
+
     def test_old_bash_and_failed_here_string_keep_the_decision(self):
         # Bash 3.2 answers an unknown read option with the same status 2.
         launcher = self.package / "hooks/python.sh"

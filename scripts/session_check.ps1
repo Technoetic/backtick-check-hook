@@ -1,7 +1,8 @@
 # Say at session start that the installed hook cannot run. Python itself cannot report this.
-param([string]$PythonPath, [string]$Runtime)
+param([string]$PythonPath, [Parameter(ValueFromRemainingArguments)][string[]]$Scripts)
 try {
-    if (-not ([IO.File]::Exists($PythonPath) -and [IO.File]::Exists((Join-Path $PSScriptRoot $Runtime)))) {
+    $needed = @($PythonPath) + @($Scripts | ForEach-Object { Join-Path $PSScriptRoot $_ })
+    if ($needed | Where-Object { -not [IO.File]::Exists($_) }) {
         # Copy the prepared UTF-8 bytes, so that the console code page cannot change them.
         $notice = [IO.File]::ReadAllBytes((Join-Path (Split-Path $PSScriptRoot) 'session_notice.txt'))
         $stdout = [Console]::OpenStandardOutput()

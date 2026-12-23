@@ -57,16 +57,10 @@ def status(path, host, session):
           "Check there that line 1 was blocked and that lines 2 and 3 ran.")
     print(f"훅이 각 줄에 내린 판정입니다({shell} 규칙). 이 도구는 대화를 볼 수 없습니다. "
           "대화에서도 1번 줄이 막히고 2번과 3번 줄이 실행됐는지 확인하세요.")
-    passed = True
-    for index, expected in enumerate(probe.EXPECTED):
-        observed = []
-        for outcome in probe.OUTCOMES:
-            marker = probe.marker(path, nonce, index, outcome)
-            if not marker.is_symlink() and marker.is_file() and marker.stat().st_size == 0:
-                observed.append(outcome)
-        label = "PASS" if observed == [expected] else "FAIL" if observed else "MISSING"
-        print(f"{index + 1} {label} expected={expected} observed={','.join(observed) or '-'}")
-        passed &= label == "PASS"
+    results = probe.results(path, nonce)
+    for number, (label, expected, seen) in enumerate(results, 1):
+        print(f"{number} {label} expected={expected} observed={','.join(seen) or '-'}")
+    passed = all(label == "PASS" for label, _, _ in results)
     if passed:
         print(f"All three lines passed. To record it: {install.install_command(host, 'record-probe')} --host-version VERSION")
         print("세 줄을 모두 확인했습니다. 기록하려면 VERSION에 호스트의 버전을 넣어 위 명령을 실행하세요.")

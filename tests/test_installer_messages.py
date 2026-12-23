@@ -144,9 +144,11 @@ class SessionNoticeTests(InstallerCase):
                          "download the release ZIP again", "백틱 검사가 꺼져", "릴리스 ZIP을 다시 받으면"):
             self.assertIn(expected, text)
 
-    def test_notice_appears_only_when_python_or_the_runtime_is_missing(self):
+    def test_notice_appears_only_when_python_or_a_needed_script_is_missing(self):
         python = self.fake_python()
-        for host, runtime in (("codex", "hook_runtime.py"), ("antigravity", "antigravity_backtick_guard.py")):
+        checker = "ps_publish_guard.py" if os.name == "nt" else "bash_quote_guard.py"
+        for host, scripts in (("codex", ("hook_runtime.py", checker)),
+                              ("antigravity", ("antigravity_backtick_guard.py", "hook_runtime.py", checker))):
             with self.subTest(host=host):
                 python.write_bytes(b"")
                 python.chmod(0o755)
@@ -159,10 +161,11 @@ class SessionNoticeTests(InstallerCase):
                 self.assertEqual(self.status(host)["registration"], "missing-python")
                 python.write_bytes(b"")
                 python.chmod(0o755)
-                (self.h.package(host) / "scripts" / runtime).unlink()
-                self.assert_notice(host, next(self.outputs(host)))
-                self.assertIn(runtime, self.status(host)["reason"])
-                self.assertIn("Restored 1 missing file.", self.install(host))  # As the notice says.
+                for script in scripts:
+                    (self.h.package(host) / "scripts" / script).unlink()
+                    self.assert_notice(host, next(self.outputs(host)))
+                    self.assertIn(script, self.status(host)["reason"])
+                    self.assertIn("Restored 1 missing file.", self.install(host))  # As the notice says.
                 self.assertEqual(next(self.outputs(host)), b"")
 
     @unittest.skipUnless(os.name == "nt", "Windows interpreter path without a short name")
@@ -177,6 +180,11 @@ class SessionNoticeTests(InstallerCase):
         with mock.patch.object(self.installer, "unquoted_windows_path", no_short_name):
             self.install("codex")
         self.assertEqual(list(self.outputs("codex")), [b"", b""])
+        adapter = self.h.package("codex") / "scripts/codex_ps_publish_hook.ps1"
+        kept = adapter.read_bytes()
+        adapter.unlink()
+        self.assert_notice("codex", next(self.outputs("codex")))
+        adapter.write_bytes(kept)
         python.unlink()
         for output in self.outputs("codex"):
             self.assert_notice("codex", output)
@@ -322,9 +330,35 @@ class DoctorTextTests(InstallerCase):
         self.run_cli("record-probe", "--host", "codex", "--host-version", "1.2.3")
         text = self.run_cli(*doctor)
         self.assertNotIn(start, text)
+        self.assertNotIn("Trust review", text)  # The recorded probe ran trusted hooks.
         self.assertIn(f"{PYTHON} install.py doctor --host codex --host-version VERSION", text)
-        self.assertNotIn("VERSION", self.run_cli(*doctor, "--host-version", "1.2.3"))
-        self.assertIn(start, self.run_cli(*doctor, "--host-version", "1.2.4"))
+        text = self.run_cli(*doctor, "--host-version", "1.2.3")
+        self.assertNotIn("VERSION", text)
+        self.assertNotIn("Next steps", text)
+        text = self.run_cli(*doctor, "--host-version", "1.2.4")
+        self.assertIn(start, text)
+        self.assertIn("Trust review", text)
+
+    def test_recording_a_probe_after_a_test_that_did_not_pass_warns(self):
+        self.install("codex")
+        record = ("record-probe", "--host", "codex", "--host-version", "1.2.3")
+        self.assertNotIn("last session test", self.run_cli(*record))  # No test is on file.
+        flag = self.h.configs["codex"].parent / ".backtick-check-hook.codex.probe"
+        nonce = "0123456789abcdef01234567"
+        flag.write_bytes(f"{nonce} bash 1\n".encode())
+        for outcome, shown in ((None, "MISSING, MISSING, MISSING"), ("denied", "PASS, MISSING, MISSING"),
+                               ("allowed", "FAIL, MISSING, MISSING")):
+            if outcome:
+                flag.with_name(f"{flag.name}.{nonce}.0.{outcome}").touch()
+            text = self.run_cli(*record)
+            self.assertIn(f"the last session test shows {shown} for its three lines", text)
+            self.assertIn("Manual probe recorded for host version 1.2.3", text)
+        flag.with_name(f"{flag.name}.{nonce}.0.allowed").unlink()
+        for index in (1, 2):
+            flag.with_name(f"{flag.name}.{nonce}.{index}.allowed").touch()
+        self.assertNotIn("last session test", self.run_cli(*record))
+        flag.write_bytes(b"x" * 200)  # Not a test this package wrote.
+        self.assertNotIn("last session test", self.run_cli(*record))
 
     def test_hook_that_a_setting_switches_off_is_a_problem(self):
         for host, key, off in (("claude", "disableAllHooks", True), ("antigravity", "enabled", False)):
@@ -529,7 +563,7 @@ class OwnershipTests(InstallerCase):
                 self.assertEqual(self.h.config(host), installed)
                 path = self.write(host, self.original(host))
                 before = path.read_bytes()
-                self.assertIn("No registration was left", self.run_cli("uninstall", "--host", host))
+                self.assertIn("No registration of this installation was left", self.run_cli("uninstall", "--host", host))
                 self.assertEqual(path.read_bytes(), before)
                 self.assertFalse(self.h.package(host).exists())
                 self.assertIn("Nothing was installed", self.run_cli("uninstall", "--host", host))
@@ -565,6 +599,30 @@ class OwnershipTests(InstallerCase):
                 self.write("codex", edited.encode())
                 self.run_cli("uninstall", "--host", "codex")
                 self.assertEqual(self.h.config("codex"), self.original("codex"))
+
+    def test_hooks_that_still_name_the_package_are_reported(self):
+        other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "sh /other/backtick-check-hook/x.sh"}]}
+        for number, line in ((0, None), (1, "1 other hook in ~/.codex/hooks.json still names backtick-check-hook."),
+                             (2, "2 other hooks in ~/.codex/hooks.json still name backtick-check-hook.")):
+            with self.subTest(number=number):
+                self.write("codex", {"hooks": {"PreToolUse": [FOREIGN, *[other] * number]}})
+                for text in (self.install("codex"), self.run_cli("uninstall", "--host", "codex"),
+                             self.run_cli("uninstall", "--host", "codex")):
+                    self.assertEqual(line in text if line else "still name" not in text, True, text)
+                self.assertEqual(len(self.h.config("codex")["hooks"]["PreToolUse"]), number + 1)
+
+    def test_uninstall_says_that_open_sessions_keep_the_hook(self):
+        for host in HOSTS:
+            with self.subTest(host=host):
+                self.install(host)
+                self.assertIn("still open can keep calling the removed hook", self.run_cli("uninstall", "--host", host))
+
+    def test_a_path_that_a_command_hook_cannot_carry_is_named(self):
+        with self.assertRaises(self.installer.InstallError) as caught:
+            self.installer.quoted_path(Path("C:/a%b$c/x.py"), powershell=True)
+        for part in ("a%b$c", "contains $ %, which", "CODEX_HOME"):
+            self.assertIn(part, str(caught.exception))
+        self.assertEqual(self.installer.quoted_path(Path("C:/a b$c/x.py")), '"C:/a b$c/x.py"')
 
     def test_handler_added_to_our_group_survives(self):
         self.install("codex")
@@ -617,7 +675,18 @@ class OwnershipTests(InstallerCase):
             ):
                 with self.subTest(command=command):
                     self.assertIs(points({"command": command}, dest), expected)
-        self.assertTrue(points({"command": f'sh "$HOME"/{inside}/x.sh'}, dest))
+        for command in (f'sh "$HOME"/{inside}/x.sh', 'sh "$HOME/.codex"/"backtick-check-hook/x.sh"', f"sh '{home}'/\"{inside}\"/x.sh"):
+            with self.subTest(command=command):
+                self.assertTrue(points({"command": command}, dest))
+        for name in ("$CODEX_HOME", "${CODEX_HOME}", "$env:CODEX_HOME", "%CODEX_HOME%"):
+            for command, expected in ((f'python "{name}/backtick-check-hook/x.py"', True), (f'sh "{name}"/backtick-check-hook/x.sh', True),
+                                      (f"sh {name}/other/backtick-check-hook/x.sh", False), (f"sh /mnt{name}/backtick-check-hook/x.sh", False),
+                                      ("sh $CODEX_HOMES/backtick-check-hook/x.sh", False)):
+                with self.subTest(command=command):
+                    with mock.patch.dict(os.environ, {"CODEX_HOME": str(dest.parent)}):
+                        self.assertIs(points({"command": command}, dest), expected)
+                    with mock.patch.dict(os.environ, {"CODEX_HOME": ""}):
+                        self.assertFalse(points({"command": command}, dest))
         if os.name == "nt":
             self.assertTrue(points({"command": str(dest).upper() + "\\X.PS1"}, dest))
         else:

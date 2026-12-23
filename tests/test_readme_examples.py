@@ -33,6 +33,13 @@ class ReadmeExampleTests(unittest.TestCase):
                         self.assertEqual(blocked(shell, line), heading in BLOCKED)
                 self.assertEqual(seen, {True, False})
 
+    def test_the_word_said_to_be_blocked_by_chance_is_blocked(self):
+        for name, lead in (("README.ko.md", "줄바꿈 뒤의 글이"), ("README.en.md", "happens to form a code word, as in")):
+            word = re.search(lead + " `` `([a-z]+) ``", (REPO / name).read_text(encoding="utf-8"))[1]
+            with self.subTest(document=name, word=word):
+                self.assertTrue(blocked("powershell", f'git commit -m "Results`{word} went up"'))
+                self.assertFalse(blocked("powershell", f'git commit -m "Results`n{word} went up"'))
+
     def test_example_tables(self):
         for name in ("README.md", "README.en.md"):
             text = (REPO / name).read_text(encoding="utf-8")

@@ -159,23 +159,15 @@ class AdapterDecisionTests(unittest.TestCase):
                 self.assertEqual(raw_out, "")
                 self.assertIsNone(res)
 
-    def test_windows_ignores_bash_hint_in_tool_args(self):
-        """Windows에서는 도구 인자의 bash 힌트를 무시하고 PowerShell 검사기를 써야 한다."""
-        self.assertEqual(ag.select_shell({}, platform="win32"), "powershell")
-        self.assertEqual(ag.select_shell({"Shell": "bash"}, platform="win32"), "powershell")
-        self.assertEqual(ag.select_shell({"shell": "C:/Program Files/Git/bin/bash.exe"}, platform="win32"), "powershell")
-        self.assertEqual(ag.select_shell({}, platform="linux"), "bash")
-        self.assertEqual(ag.select_shell({"Shell": "pwsh.exe"}, platform="linux"), "powershell")
-
+    def test_the_platform_picks_the_checker_whatever_the_tool_says(self):
+        """도구 인자의 Shell 힌트는 보지 않는다. --shell만 운영체제의 기본값을 이긴다."""
         cmd = 'if ($false) { gh release create v0.0.0-probe --notes "probe ' + BT + 'x' + BT + ' text" }'
-        for hint in ({"Shell": "bash"}, {"shell": "bash"}, {"Shell": "C:/Program Files/Git/bin/bash.exe"}):
-            with self.subTest(hint=hint):
-                with mock.patch.object(sys, "platform", "win32"):
-                    command, shell = ag.adapter_input(_make_payload(cmd, extra_args=hint), None)
-                self.assertEqual((command, shell), (cmd, "powershell"))
-        outcome, reason = ag.runtime.check(command, shell)
-        self.assertEqual(outcome, "denied")
-        self.assertIn("[backtick-check-hook]", reason)
+        for platform, default, other in (("win32", "powershell", "bash"), ("linux", "bash", "powershell"), ("darwin", "bash", "powershell")):
+            for hint in ({}, {"Shell": "bash"}, {"shell": "C:/Program Files/Git/bin/bash.exe"}, {"Shell": "pwsh.exe"}):
+                with self.subTest(platform=platform, hint=hint), mock.patch.object(sys, "platform", platform):
+                    payload = _make_payload(cmd, extra_args=hint)
+                    self.assertEqual(ag.adapter_input(payload, None), (cmd, default))
+                    self.assertEqual(ag.adapter_input(payload, other), (cmd, other))
 
     @unittest.skipUnless(sys.platform == "win32", "Windows subprocess check for ignored bash hint")
     def test_windows_subprocess_ignores_bash_hint_without_override(self):

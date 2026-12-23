@@ -218,8 +218,10 @@ def quoted_path(path, *, powershell=False):
     forbidden = '"%!\r\n'
     if powershell:
         forbidden += '$' + chr(96) + '\u201c\u201d\u201e'
-    if any(ch in text for ch in forbidden):
-        raise InstallError("The installation path cannot be represented in a Windows command hook.")
+    found = sorted(set(text) & set(forbidden))
+    if found:
+        raise InstallError(f"{display_path(path, full=True)} contains {' '.join(found)}, which a Windows command hook cannot "
+                           "carry. Point CODEX_HOME at a folder without it, use a Python in such a folder, then run this again.")
     return '"' + text + '"'
 
 
@@ -286,10 +288,10 @@ def session_notice(host):
     """The exact output of the session check when the hook cannot run."""
     # Codex rejects plain text that begins like JSON, so the usual bracketed marker cannot come first.
     text = (f"backtick-check-hook: the backtick check is OFF for {host}, because the Python it was installed with "
-            f'(or its script) is missing. Tell the user to run "{install_command(host)}" again with a working '
+            f'(or one of its scripts) is missing. Tell the user to run "{install_command(host)}" again with a working '
             "Python 3.11 or newer, in the folder where the package was unpacked. If that folder is gone, download "
             "the release ZIP again.\n"
-            f"backtick-check-hook: 설치할 때 쓴 Python(또는 검사 스크립트)이 없어 {host}의 백틱 검사가 꺼져 있습니다. "
+            f"backtick-check-hook: 설치할 때 쓴 Python(또는 설치한 검사 파일)이 없어 {host}의 백틱 검사가 꺼져 있습니다. "
             f'동작하는 Python 3.11 이상으로 "{install_command(host)}"를 다시 실행하라고 사용자에게 알리세요. '
             "패키지를 푼 폴더에서 실행하고, 폴더가 없으면 릴리스 ZIP을 다시 받으면 됩니다.\n")
     if host == "antigravity":
@@ -309,12 +311,15 @@ def installed_files(host, dest, python):
         for groups in template["hooks"].values():
             for group in groups:
                 for handler in group["hooks"]:
-                    handler["command"] = claude_command(handler["command"], dest, python)
+                    line = handler["command"].replace("python3 install.py", f"{PYTHON} install.py")
+                    handler["command"] = claude_command(line, dest, python)
         files["hooks/hooks.json"] = json_bytes(template)
         files["hooks/python.sh"] = (ROOT / "hooks/python.sh").read_bytes()
         return files, template["hooks"]
     files[NOTICE] = session_notice(host)
     runtime = dest / "scripts" / ("hook_runtime.py" if host == "codex" else "antigravity_backtick_guard.py")
+    # The check does nothing without any one of these. The session check looks for each.
+    needed = list(dict.fromkeys((runtime.name, "hook_runtime.py", "ps_publish_guard.py" if ON_WINDOWS else "bash_quote_guard.py")))
     if ON_WINDOWS:
         # Windows PowerShell is always present, unlike the interpreter the session check looks for.
         powershell = (unquoted_windows_path(WINDOWS_SHELL) +
@@ -327,12 +332,13 @@ def installed_files(host, dest, python):
             # A quoted executable is interpreted differently by cmd and PowerShell.
             script = "scripts/codex_ps_publish_hook.ps1"
             files[script] = (ROOT / script).read_bytes()
+            needed.append(Path(script).name)
             interpreter = quoted_path(python, powershell=True)
             command = powershell + quoted_path(dest / script, powershell=True) + " -Installed -PythonPath " + interpreter
         else:
             command = f'{interpreter} -I -S -X utf8 -B -c "{RUN_IF_PRESENT}" {quoted_path(runtime, powershell=True)}'
         session = (powershell + quoted_path(dest / "scripts/session_check.ps1", powershell=True) +
-                   f" {interpreter} {runtime.name}")
+                   f" {interpreter} {' '.join(needed)}")
     elif ON_WINDOWS:
         interpreter = unquoted_windows_path(
             python, "The Python interpreter path requires an unquoted spelling. Run this installer with "
@@ -346,12 +352,12 @@ def installed_files(host, dest, python):
                   "spaces or shell metacharacters.")
         scripts = (Path(profile) / dest.relative_to(home) / "scripts").as_posix()
         command = f"{interpreter} -I -X utf8 -B -S {scripts}/{runtime.name} 2>nul || exit /b 0"
-        session = f"{powershell}{scripts}/session_check.ps1 {interpreter} {runtime.name}"
+        session = f"{powershell}{scripts}/session_check.ps1 {interpreter} {' '.join(needed)}"
     else:
         command = shlex.join([str(python), "-I", "-X", "utf8", "-B", "-S", str(runtime)])
         command += " --shell=bash 2>/dev/null || exit 0" if host == "antigravity" else " || exit 0"
-        session = shlex.join(["/bin/sh", "-c", '[ -x "$1" ] && [ -r "$2" ] || cat "$3"; exit 0', "sh",
-                              str(python), str(runtime), str(dest / NOTICE)])
+        session = shlex.join(["/bin/sh", "-c", '[ -x "$1" ] && (shift 2; for f do [ -r "$f" ] || exit 1; done) || cat "$2"; exit 0',
+                              "sh", str(python), str(dest / NOTICE), *(str(dest / "scripts" / name) for name in needed)])
     check, start = ({"type": "command", "command": line, "timeout": 30} for line in (command, session))
     if host == "codex":
         return files, {"PreToolUse": [{"matcher": "^Bash$", "hooks": [check]}],
@@ -386,19 +392,35 @@ def points_here(handler, dest):
     encoded = re.escape(base64.b64encode(dest.as_posix().encode("utf-8")).decode("ascii"))
     if re.search(rf"(?<![A-Za-z0-9+/]){encoded}(?![A-Za-z0-9+/=])", command):
         return True
-    here, home = dest.as_posix(), Path.home().as_posix()
+    # Quotes can open and close anywhere in a path, and an apostrophe in it is written '"'"' inside others.
+    here = re.sub("[\"']", "", dest.as_posix())
+    command = re.sub("[\"']", "", command)
+    places = {"HOME": Path.home(), "USERPROFILE": Path.home()}
+    places.update({name: Path(os.environ[name]) for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME") if os.environ.get(name)})
     if ON_WINDOWS:
-        command, here, home = (text.replace("\\", "/").casefold() for text in (command, here, home))
+        command, here = (text.replace("\\", "/").casefold() for text in (command, here))
         command = re.sub(r"(?<![\w./~:-])/([a-z])/", r"\1:/", command)  # Git Bash writes C:/ as /c/.
-    # Write out the home directory. ~name and $HOMES are something else, so a slash has to follow.
-    command = re.sub(r"(?<![\w./~-])(~|\$\{?(env:)?(HOME|USERPROFILE)\}?|%USERPROFILE%)\"?(?=/)", lambda _: home,
-                     command, flags=re.IGNORECASE)
-    for path in {here, here.replace("'", "'\"'\"'")}:  # The second form is inside shlex quotes.
-        if re.search(r"(?<![\w./~-])" + re.escape(path) + "/", command):
-            return True
+
+    def written_out(match):
+        name = (match[1] or match[2] or "HOME").upper()
+        if name not in places:
+            return match[0]
+        path = re.sub("[\"']", "", places[name].as_posix())
+        return path.casefold() if ON_WINDOWS else path
+    # ~name and $HOMES are something else, so a slash has to follow.
+    command = re.sub(r"(?<![\w./~-])(?:~|\$\{?(?:env:)?(\w+)\}?|%(\w+)%)(?=/)", written_out, command, flags=re.IGNORECASE)
+    if re.search(r"(?<![\w./~-])" + re.escape(here) + "/", command):
+        return True
     # Antigravity needs an unquoted path, so its profile may be spelled with 8.3 names.
     return ON_WINDOWS and any(Path(match[0]).resolve() == dest.resolve() for match in
-                              re.finditer(r"(?<![\w./~-])[a-z]:/[^\s\"']*?/" + re.escape(NAME) + "(?=/)", command))
+                              re.finditer(r"(?<![\w./~-])[a-z]:/\S*?/" + re.escape(NAME) + "(?=/)", command))
+
+
+def still_named(table, cfg):
+    """A line about hooks that name this package and are not ours to remove: another copy, or a spelling we cannot follow."""
+    left = sum(re.search(re.escape(NAME) + r"[\\/]", json.dumps(handler)) is not None for _, _, handler in handlers(table))
+    return [f"{count(left, 'other hook')} in {display_path(cfg)} still {'names' if left == 1 else 'name'} {NAME}. "
+            "Check by hand whether you still need it."] if left else []
 
 
 def remove_ours(table, dest):
@@ -552,6 +574,7 @@ def change(host, action):
         table = registrations(config, host)
         removed = remove_ours(table, dest)
         edited, missing = compare(removed, old["entries"] if old else {})
+        others = still_named(table, cfg)
         if (host == "antigravity" and action == "install" and had_table and not removed
                 and (not old or any(handlers(table)))):
             raise InstallError(f"The named hook table {NAME} in {display_path(cfg)} belongs to another installation. "
@@ -595,14 +618,16 @@ def change(host, action):
             elif old and missing:
                 messages.append(f"Restored {count(missing, 'missing registration')} in {display_path(cfg)}.")
             messages.append(f"Installed version {new['version']}.")
-            messages.extend((*next_steps(host, same_registration), *off))
+            messages.extend((*next_steps(host, same_registration), *off, *others))
         elif not old and not removed:
-            return ["Nothing was installed."]
+            return ["Nothing was installed.", *others]
         elif old and removed:
             messages.append(f"Removed {count(len(removed), 'registration')}" +
                             (f", {edited} of them edited since installation." if edited else "."))
         elif old:
-            messages.append(f"No registration was left in {display_path(cfg)}. Removed the installed files.")
+            messages.append(f"No registration of this installation was left in {display_path(cfg)}. Removed the installed files.")
+        if action == "uninstall":
+            messages.extend((*others, "Next: start a new session. One that is still open can keep calling the removed hook."))
         unchanged = raw is not None and (same_registration if action == "install" else not removed)
         # Each replacement has to stay on one file system, and a linked configuration can live elsewhere.
         with (tempfile.TemporaryDirectory(prefix=TEMP_PREFIX, dir=cfg.parent) as tmp,
@@ -777,6 +802,19 @@ def describe_probe(result, probe):
         result["host_probe"] = "operator-recorded"
 
 
+def unproved(host, directory):
+    """A line for someone who records a probe although the last test in this directory did not pass."""
+    probe = runpy.run_path(str(ROOT / "scripts/session_probe.py"))
+    path = probe["flag"](directory, host)
+    try:
+        session = probe["read_session"](path)
+    except (OSError, ValueError):
+        return []
+    labels = [row[0] for row in probe["results"](path, session[0])] if session else []
+    return [f"Recorded as you said, but the last session test shows {', '.join(labels)} for its three lines, not three times "
+            f"PASS. Repeat it: {PYTHON} tools/verify_session.py start --host {host}"] if set(labels) - {"PASS"} else []
+
+
 def diagnose(host):
     """Return (status, reason, fix, receipt) without executing a registered command."""
     install, state = install_command(host), None
@@ -849,9 +887,6 @@ def examine(host, selected_version, record=False):
     if not state:
         return finish(reason, fix)
     result["version"] = installed_version(dest, state)
-    if host == "codex":
-        steps.append("Trust review required after registration or a declaration change. Open /hooks in the CLI "
-                     "or Settings > Hooks in the desktop app, then probe the running session.")
     if host == "antigravity" and ON_WINDOWS:
         limits.append("The running host's cmd dispatch mode is unmeasured. Synthetic probes cover raw and argument-list dispatch.")
     if host != "claude" and not ON_WINDOWS:
@@ -893,6 +928,11 @@ def examine(host, selected_version, record=False):
         finally:
             tmp.unlink(missing_ok=True)
     describe_probe(result, state.get("last_probe"))
+    if host == "codex" and result["host_probe"] not in ("operator-recorded", "unverified"):  # A recorded probe ran trusted hooks.
+        steps.insert(0, "Trust review required after registration or a declaration change. Open /hooks in the CLI "
+                        "or Settings > Hooks in the desktop app, then probe the running session.")
+    if record:
+        steps.extend(unproved(host, dest.parent))
     if not selected_version:
         purpose, action = "When all three lines pass, record them", "record-probe"
         if result["host_probe"] == "unverified":  # A probe of this very installation is on record.
