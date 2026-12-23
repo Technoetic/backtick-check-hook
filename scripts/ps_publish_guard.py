@@ -345,7 +345,7 @@ def _damage(text, start, end, ticks):
         k += 1
         c = text[p + 1] if p + 1 < end else ""
         nxt = text[p + 2] if p + 2 < end else ""
-        glued = p != escaped and p > start and _ascii_word(text[p - 1])
+        glued = p != escaped and _ascii_word(text[p - 1])
         escaped = p + 2
         if c == BT:                                    # ``: 백틱 글자 하나. 잇단 것은 한 묶음이다
             run = 1
@@ -440,6 +440,8 @@ _SCRIPTBLOCK = re.compile(r"(?i)\[\s*(?:system\.management\.automation\.)?script
                           r"|\.\s*invokescript(?=\s*\()")
 _VALUE_FLAG = re.compile(r"(?i)(?<![\w-])-v(?:a(?:l(?:ue?)?)?)?(?![\w-])")
 
+_QUOTED = re.compile("@?[" + DQ + SQ + r"]\s*([^" + DQ + SQ + "\r\n]*)")      # & "경로", & @'...'@
+
 _SCOPE = r"(?:(?:global|local|script|private|using|workflow|variable):)?"
 _VAR = re.compile(r"(?i)\$(?:\{" + _SCOPE + r"([^{}\r\n]{1,200})\}|" + _SCOPE + r"((?:env:)?[^\W\d]\w*))")
 _SPLAT = re.compile(r"(?<![\w)\]}" + _STR + r"])@([^\W\d]\w*)")
@@ -482,14 +484,14 @@ def _structure(code):
     자리는 (위치, 종류, 문장)이고 종류는 native·file·powershell·runner·call이다. call은 & "경로"·& $변수·& (식)이다."""
     stmts, sinks, fills, calls = [], [], {}, {}
     stack = []
-    closer, mode, opened = "", "lines", -1      # 지금 괄호: 닫는 글자, 안을 읽는 법(lines·hash는 줄바꿈이 문장을 끝낸다), 여는 자리
+    closer, in_hash, opened = "", False, -1     # 지금 괄호: 닫는 글자, @{ } 안인지, 여는 자리
     cur = last = None                           # 지금 문장, 바로 앞에서 끝난 문장
     prev, name, command, fresh = "", "", False, True   # 앞 토큰, 마디의 명령 이름, 명령인지 식인지, 마디의 첫 토큰을 기다리는지
     for m in _TOKEN.finditer(code):
         tok, pos = m.group(), m.start()
         c = tok[0]
         if c in "\r\n":
-            if cur is not None and mode != "paren" and not _goes_on(prev, command):
+            if cur is not None and not _goes_on(prev, command):
                 cur.end, last, cur = pos, cur, None
             continue
         if c.isspace():
@@ -503,7 +505,7 @@ def _structure(code):
                 continue
             if cur is not None:
                 cur.end = pos
-            closer, mode, opened, cur, last, name, command = stack.pop()
+            closer, in_hash, opened, cur, last, name, command = stack.pop()
             prev, fresh = tok, False
             if tok == "}" and cur.control:
                 cur.end, last, cur = m.end(), cur, None
@@ -527,7 +529,7 @@ def _structure(code):
             continue
         called = fresh and prev in ("&", ".")
         if fresh and tok not in ("&", "."):
-            command = called or not (c in "$([{@!+-" or c == _STR or c.isdigit() or mode == "hash" and cur.value is None)
+            command = called or not (c in "$([{@!+-" or c == _STR or c.isdigit() or in_hash and cur.value is None)
             name = word if command else ""
             calls.setdefault(name, []).append(cur)
         elif cur.head in _DEFINES and cur.name is None:
@@ -544,12 +546,10 @@ def _structure(code):
         if filled:
             fills.setdefault(filled[1].lower(), []).append(cur)
         if tok in ("(", "{"):
-            if tok == "{" and cur.control and cur.body is None:
+            if tok == "{" and cur.body is None:
                 cur.body = pos
-            stack.append((closer, mode, opened, cur, last, name, command))
-            before = code[pos - 1:pos]
-            closer, opened = ")" if tok == "(" else "}", pos
-            mode = "paren" if tok == "(" and before not in ("$", "@") else "hash" if tok == "{" and before == "@" else "lines"
+            stack.append((closer, in_hash, opened, cur, last, name, command))
+            closer, in_hash, opened = ")" if tok == "(" else "}", code.startswith("@{", pos - 1), pos
             cur = last = None
             continue
         fresh = fresh and tok in ("&", ".")
@@ -685,10 +685,7 @@ class _Judge:
         """& 뒤의 문자열·변수·식이 가리키는 프로그램의 종류: native·powershell·''."""
         text = self.text
         if self.code[pos] == _STR:
-            stop = next((s for s, e, _ in self.read.spans if s <= pos < e), pos)
-            source = text[pos:min(end, pos + 300)]
-            literal = re.match("[" + DQ + SQ + "]([^" + DQ + SQ + "\r\n]*)", source)
-            path = literal[1].strip().replace(" ", "_") if literal and stop == pos else ""
+            path = _QUOTED.match(text, pos, min(end, pos + 300))[1].strip().replace(" ", "_")
             return "native" if _NATIVE.fullmatch(path) else "powershell" if _POWERSHELL.fullmatch(path) else ""
         if self.code[pos] == "(":
             k = bisect_right(self.starts, pos)          # 괄호 안의 첫 문장

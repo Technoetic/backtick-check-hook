@@ -88,7 +88,7 @@ class Checkout:
 
     def run(self, argv, data=b"", *, check=True):
         return subprocess.run(argv, input=data, cwd=self.cwd, env=self.env, capture_output=True,
-                              check=check, timeout=30)
+                              check=check, timeout=90)  # The first start of a shell is slow on some machines.
 
     def manage(self, *args, check=True):
         return self.run([*self.python, str(self.root / "install.py"), *args], check=check)

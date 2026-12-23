@@ -55,9 +55,9 @@ EVIDENCE = (
     "a¬nb", "a¬tb", "- one¬n- two", "¬n¬n끝", "id¬tname¬tsize", "id¬ttext¬ttype", "name¬text¬tsize", "a¬none of these", "¬tasks left",
     "- ¤npm¬n- ¤test¬n", "¤name: x", "¤newValue¬n", "¤node_modules¬n", "¤type¬r¬n", "¬nnew line", "¬tag1¬n", "¤nullable¬n", "¤tsconfig.json¬n",
     # 아포스트로피 대신 쓴 백틱
-    "don¤t stop", "it isn¤t¬n", "DON¤T, X", "main¬t$x", "Chain¬t$x", "certain¬t: 1", "in¬t: 1",
+    "don¤t stop", "it isn¤t¬n", "DON¤T, X", "main¬t$x", "Chain¬t$x", "certain¬t: 1", "in¬t: 1", "can¬tbox",
     # ``: 백틱 글자
-    "use ¬¨x¬¨ now", "¬¨npm¬¨ and ¬¨test¬¨", "¬¨a¬¨ ¬¨n¬¨ now", "use ¬¨x¤¨n", "use ¬¨x¤¨n- y", "use ¬¨x¬¨next", "use ¬¨x¤¨r¬n",
+    "use ¬¨x¬¨ now", "¬¨npm¬¨ and ¬¨test¬¨", "¬¨a¬¨ ¬¨n¬¨ now", "use ¬¨x¤¨n", "use ¬¨x¤¨n- y", "use ¬¨x¬¨next", "use ¬¨x¤¨r¬n", "¬nuclear_¤¨next",
     "¬¨¬¨¬¨n next", "¬¨¬¨¬¨bash¬nmake¬n¤¨¬¨nThat", "¬¨¬¨code¬¨¬¨ x", "¤npm test¤¨next", "¬nuclear test¤¨next", "¬nuclear test ¬¨next¬¨ x",
     "¤¨¤text¬n", "¤¨¤rust¬n", "¤¨¬nim¬n", "job:¬¨t¬$name¬¨n", "copy ¬¨\n  to ¬¨n", "a ¬¨ b ¬¨n",
     # `$
@@ -83,6 +83,7 @@ QUOTES = {
     "¬\"": False,
     "\\¬\"hi\\¬\" now": False,
     "a¬n b": False,
+    "¬\", ¬\"": False,
 }
 
 BLOCK = {
@@ -101,6 +102,8 @@ BLOCK = {
     "git-path-with-space": "git -C \"D:\\my repo\" commit -m \"a ¤b¤ c\"",
     "git-options-before-subcommand": "git -c user.name=\"J D\" --git-dir D:/r/.git tag -a v1 -m \"v1 ¤tag¤ now\"",
     "bare-word": "git commit -mfix¤ed",
+    "bare-word-after-string": "git commit -m \"a ¤b¤ c\" -m x¤run",
+    "bare-hash-after-escaped-hash": "git commit -m ¬##1 -m \"use ¤x¤ now\"",
     "bare-code-word": "gh pr comment 1 -b ¤npm",
     "bare-run": "gh pr comment 1 -b x¤run",
     "smart-quotes": "gh release create v1 --notes “use ¤x¤ now”",
@@ -110,6 +113,9 @@ BLOCK = {
     "full-path-bare": "C:\\tools\\gh.exe pr comment 1 -b \"x ¤y¤ z\"",
     "call-name": "& gh pr comment 1 -b \"x ¤y¤ z\"",
     "call-quoted-name": "& 'git' commit -m \"x ¤y¤ z\"",
+    "call-here-string": "& @'\ngit\n'@ commit -m \"x ¤y¤ z\"",
+    "call-quoted-name-bracket-word": "& 'git' [x]#1 commit -m \"x ¤y¤ z\"",
+    "call-double-quoted-name-bracket-word": "& \"git\" [x]#1 commit -m \"x ¤y¤ z\"",
     "call-variable-name": "$ghExe = $env:TOOL; & $ghExe pr comment 1 -b \"x ¤y¤ z\"",
     "call-variable-value": "$tool = 'C:/bin/git.exe'; & $tool commit -m \"x ¤y¤ z\"",
     "call-expression": "& (Get-Command gh).Source pr comment 1 -b \"x ¤y¤ z\"",
@@ -128,10 +134,21 @@ BLOCK = {
     "after-background": "git tag -l & gh pr comment 1 -b \"use ¤x¤ here\"",
     "after-flag-at-line-end": "git tag v1 -f\ngit commit -m \"use ¤x¤ here\"",
     "after-equals-at-line-end": "git tag -l --contains=\ngit commit -m \"use ¤x¤ here\"",
+    "after-increment": "$i++\ngit commit -m \"use ¤x¤ here\"",
+    "after-flag-in-parentheses": "$s = (git status -s)\ngit commit -m \"use ¤x¤ here\"",
+    "after-harmless-call": "& $digits a; git commit -m \"use ¤x¤ here\"",
+    "after-harmless-new-item": "New-Item d -ItemType Directory; git commit -m \"use ¤x¤ here\"",
+    "after-harmless-iex": "iex 'git add ¬#x'; git commit -m \"use ¤x¤ here\"",
+    "after-harmless-cmd": "cmd /c dir; git commit -m \"use ¤x¤ here\"",
+    "after-harmless-git": "git add a; iex 'git commit -m \"use ¤x¤ here\"'",
     "continuation": "gh ¬\n  release ¬\r\n  create v1 --notes \"use ¤x¤ now\"",
     "after-cr-only-comment": "# done\rgit commit -m \"use ¤x¤ now\"",
     # here-string과 표준 입력
     "dq-here-string": "$n = @\"\nUse ¤widget¤.\n\"@\ngh release edit v1 --notes $n",
+    "here-string-quote-inside": "$n = @\"\n5\" wide, use ¤x¤ now\n\"@\ngh release create v1 --notes $n",
+    "here-string-quote-first": "$n = @\"\n\"a\", use ¤x¤ now\n\"@\ngh release create v1 --notes $n",
+    "here-string-empty": "$n = @\"\n\"@\ngh release create v1 --notes \"$n use ¤x¤ now\"",
+    "cr-here-string": "$n = @\"\r5\" wide, use ¤x¤ now\r\"@\rgh release create v1 --notes $n",
     "crlf-here-string": "$n = @\"\r\nUse ¤x¤.\r\n\"@\r\ngh release create v1 --notes $n",
     "here-string-last-line": "git commit -m @\"\nuse ¤x¤\n\"@",
     "curly-here-string": "$n = @\"\nuse ¤x¤ now\n”@\ngh release create v1 --notes $n",
@@ -187,6 +204,7 @@ BLOCK = {
     "variable-foreach": "foreach ($n in @(\"use ¤x¤ here\")) { gh release create v1 --notes $n }",
     "variable-subexpression": "$($n = \"use ¤x¤ here\"; gh release create v1 --notes $n)",
     "variable-set-variable": "Set-Variable n \"use ¤x¤ here\"; gh release create v1 --notes $n",
+    "variable-set-by-pipe": "\"use ¤x¤ here\" | Set-Variable n; gh release create v1 --notes $n",
     "variable-out-variable": "Get-Item a -OutVariable n; $m = \"use ¤x¤ here\"; gh release create v1 --notes $n",
     "variable-matches": "if (\"use ¤x¤ here\" -match \"(.*)\") { gh release create v1 --notes $Matches[1] }",
     "variable-splat": "$p = @{ notes = \"use ¤x¤ here\" }; gh release create v1 @p",
@@ -207,6 +225,7 @@ BLOCK = {
     "iex-variable": "$c = 'gh release create v1 --notes \"use ¤x¤ now\"'; Invoke-Expression $c",
     "iex-here-string": "$c = @'\ngh release create v1 --notes \"use ¤x¤ now\"\n'@\nInvoke-Expression $c",
     "iex-nested": "iex 'iex ''gh release create v1 --notes \"use ¤x¤ now\"'''",
+    "iex-doubled-quotes": "iex \"git commit -m \"\"use ¬¤x¬¤ now\"\"\"",
     "iex-double-quoted": "iex \"git commit -m 'use ¤x¤ now'\"",
     "powershell-command": "powershell -NoProfile -c 'git commit -m \"a ¤b¤ c\"'",
     "pwsh-command": "pwsh.exe -NoProfile -Command 'gh issue comment 5 --body \"see ¤x¤ now\"'",
@@ -243,6 +262,7 @@ ALLOW = {
     "escaped-dollar": "git commit -m \"expand ¬$HOME\"",
     "git-format-tab": "git log --format=\"%h ¬t %s\"",
     "bare-space": "git add C:\\my¬ files\\a.md",
+    "bare-nul": "gh api x -f a=b¬0",
     "bare-quotes": "gh api graphql -f query=¬\"{a}¬\"",
     # 백틱이 글자로 남는 자리
     "notes-file": "gh release create v1 --notes-file notes.md --title \"v1\"",
@@ -273,6 +293,7 @@ ALLOW = {
     "nul-redirect": "Write-Output \"use ¬x¬ now\" > nul",
     # 다른 문장·다른 변수의 글
     "unrelated-variable": "$o = \"use ¬x¬ now\"; $n = \"clean\"; gh release create v1 --notes $n",
+    "unrelated-dynamic-variable": "Set-Variable z 1; $o = \"use ¬x¬ now\"; $n = 'ok'; gh pr comment 1 -b $n; gh pr comment 1 -b $env:A",
     "unrelated-condition": "if (!$t[0].StartsWith(\"2¬x¬ \")) { throw 'x' }; git commit -m 'note' -- $t",
     "unrelated-loop-body": "foreach ($n in $names) { Write-Host \"use ¬x¬ $n\" }; git add $n",
     "unrelated-block-item": "$files | ForEach-Object { Write-Host \"use ¬x¬ $_\"; git add $_ }",
@@ -302,6 +323,8 @@ ALLOW = {
     "comment-after-closing-quote": "Write-Output \"done\"# it's ¬x¬\ngh release create v1 --notes-file n.md",
     "comment-after-paren": "gh release create v1 --notes-file (Join-Path D:/x n.md)# ¬x¬ it's",
     "comment-after-index": "gh release create v1 --notes-file $files[0]# ¬x¬ it's",
+    "comment-after-paren-index": "gh release create v1 --notes-file (Get-Item n.md)[0]# ¬x¬ it's",
+    "comment-after-variable-on-next-line": "echo 1\n$v = $base# it's ¬x¬\ngit commit -m 'a'",
     "comment-after-type-literal": "[void]# ¬x it's\ngh release create v1 --notes-file n.md",
     "comment-after-nbsp": "gh release create v1 --notes-file n.md\u00a0# ¬x¬ it's",
     "comment-after-first-variable": "$v = $base# it's ¬x¬\ngit commit -m 'a'",
@@ -316,6 +339,9 @@ UNTERMINATED = {
     "subexpression": "gh pr create --body $(\"¬x\"",
     "single-quote-after": "git commit -m \"a ¬n b\" 'x",
     "block-comment": "git commit -m \"a ¬n b\" <# x",
+    "here-string-at-the-end": "git commit -m \"a ¬n b\" -m @\"\n",
+    "here-string-one-quote": "git commit -m \"a ¬n b\" -m @\"\n\"",
+    "single-here-string": "git commit -m \"a ¬n b\" -m @'\nx",
     "file": "Set-Content a.md \"see ¬x¬\"",
 }
 
@@ -368,7 +394,7 @@ class DecisionTests(unittest.TestCase):
         for name, marked in UNTERMINATED.items():
             with self.subTest(case=name):
                 self.assertEqual(g.find_problem(text_of(marked)).reason, "unterminated")
-        for marked in ("Write-Host \"see ¬x¬\"", "git commit -m \"see", "ghost \"see ¬x¬\""):
+        for marked in ("Write-Host \"see ¬x¬\"", "git commit -m \"see", "git commit -m 'use ¬x¬", "ghost \"see ¬x¬\""):
             with self.subTest(command=marked):
                 self.assertIsNone(g.find_problem(text_of(marked)))
 

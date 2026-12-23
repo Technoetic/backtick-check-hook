@@ -104,7 +104,7 @@ class SyntaxTreeTests(unittest.TestCase):
                 wrong.append(("assignment", text[item["start"]:item["end"]][:80]))
         return wrong
 
-    def check_engine(self, exe, major, unreadable):
+    def check_engine(self, exe, major, unreadable=()):
         texts = _texts()
         proc = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", PARSER],
                               input=json.dumps(list(texts.values())).encode(), capture_output=True, timeout=90)
@@ -121,7 +121,15 @@ class SyntaxTreeTests(unittest.TestCase):
                 self.assertEqual(self.differences(text, tree, major), [], text)
         never_closed = {name for name in texts if name.startswith("unterminated-")} | set(UNTERMINATED)
         # 히어스트링의 마지막 글자가 백틱이면 줄바꿈이 이스케이프되어 "@가 닫는 표지로 읽히지 않는다
-        self.assertEqual(broken, never_closed | {"here-string-last-line"} | unreadable)
+        never_closed.add("here-string-last-line")
+        if major == 7:                         # 7은 `u 뒤에 {가 없으면 오류로 본다: `user`
+            unreadable = {name for name, text in texts.items() if self.has_open_unicode_escape(text)}
+        self.assertEqual(broken, never_closed.union(unreadable))
+
+    def has_open_unicode_escape(self, text):
+        read = g._Read()
+        g._read_code(text, 0, read)
+        return any(text[p + 1:p + 2] == "u" and text[p + 2:p + 3] != "{" for p in read.live())
 
     @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
     def test_windows_powershell(self):
@@ -131,7 +139,7 @@ class SyntaxTreeTests(unittest.TestCase):
         exe = os.environ.get("BACKTICK_TEST_PWSH") or shutil.which("pwsh")
         if not exe:
             self.skipTest("PowerShell 7 executable not installed")
-        self.check_engine(exe, 7, set())
+        self.check_engine(exe, 7)
 
 
 @unittest.skipUnless(os.name == "nt", "validates the Windows PowerShell adapter")
