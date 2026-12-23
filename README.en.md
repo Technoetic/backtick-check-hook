@@ -1,29 +1,127 @@
 # Backtick Check Hook
 
-A backtick can change a Markdown example as a coding assistant passes it through a shell. This hook checks for Bash command substitution and for active PowerShell backticks in Git or GitHub CLI commands that write text. A PowerShell tab escape in an ordinary output command passes.
+When a coding assistant sends text through a shell, a backtick can run an unexpected command or damage the text. This hook reads each shell command just before Claude Code, Codex or Antigravity runs it. It never runs or edits the command. It only blocks it or lets it pass.
 
 [한국어 첫 화면](README.md) · [한국어 상세 안내](README.ko.md) · [Security and trust](SECURITY.md) · [Changes](CHANGELOG.md)
 
-## Install and check
+<!-- examples:table -->
+| Shell | Blocked | Allowed | Not checked |
+|---|---|---|---|
+| **Bash** | `` echo "run `npm test` first" ``<br>`` now=`date` ``<br>`` ssh host 'echo `date`' `` | `` echo 'run `npm test` first' ``<br>`` echo "run \`npm test\` first" ``<br>`` now=$(date) `` | Commands inside a file, as in `` bash release.sh ``<br>Text piped into `bash`<br>Text changed by `$variable` or `$( )` |
+| **PowerShell** | `` gh pr create --title t --body "run `npm test` first" ``<br>`` Set-Content note.md "the `build` folder" `` | `` gh pr create --title t --body "one`n`n- two" ``<br>`` gh pr create --title t --body 'run `npm test` first' ``<br>`` Write-Host "the `build` folder" `` | Commands inside a file, as in `` .\release.ps1 ``<br>`` Invoke-RestMethod $url -Method Post -Body "run `npm test` first" `` |
 
-Use a trusted copy of the package and a user-controlled **Python 3.11 or newer**. The installer rejects Python 3.10 and earlier. From the package root, choose your host. For example, these commands register and check the Codex hook on Windows.
+Quick start on Windows with Codex:
 
-~~~powershell
+```powershell
 python -I -X utf8 -B install.py install --host codex
 python -I -X utf8 -B install.py doctor --host codex
-~~~
+```
 
-Use `claude`, `codex` or `antigravity` for `--host`. With the Windows Python launcher, replace `python` with `py -3`. On POSIX use `python3`. The installer registers the interpreter used to run it, copies the host's files and the license into a `backtick-check-hook` directory beside the user's configuration, and registers the handlers there. Installation and removal check for conflicting edits. Keep a copy of your configuration if you need to restore its exact formatting.
+- [What it checks and what it misses](#what-it-checks-and-what-it-misses)
+- [Install and update](#install-and-update) · [Hosts](#hosts) · [Diagnosis](#diagnosis) · [Local activity](#local-activity) · [Probe your host](#probe-your-host)
+- [Response times](#response-times) · [Remove and troubleshoot](#remove-and-troubleshoot) · [Tests](#tests)
 
-| Host | Registration and verdict | After installation |
-|---|---|---|
-| Claude Code | **Windows requires Git Bash for this hook.** Installation refuses to register it when Git Bash is missing. When the host shell is Bash it runs the hook script in that shell. Other POSIX shells, including dash, dispatch to `/bin/bash`. Bash and Monitor use the Bash checker, PowerShell uses the publishing checker. On these supported paths, checker exit 42 yields hook exit 2 (deny), and the wrapper maps other checker exits to 0. | Choose either user settings or the native plugin. Start a new session and run the probes below. At SessionStart the user installation tests the handler registered in `settings.json` and the native plugin tests its own `hooks/hooks.json`. The self-test returns 10 when healthy. Its wrapper reports a failed self-test or missing launcher, then exits 0. |
-| Codex | A user PreToolUse hook matches the tool name `Bash`. On Windows the Python adapter checks PowerShell syntax directly. It uses a PowerShell launcher if the interpreter path needs quoting. A denial returns JSON and exit 0. The Windows adapter allows the call if its checker exceeds 10 seconds. The host timeout is 30 seconds. | Trust the declaration in the running client. In the CLI open `/hooks`. In the desktop app select **Review hooks** or **Settings → Hooks**. If a separate process recorded trust, restart Codex or reload the VS Code window. Run the probes in a new conversation and a child created in it. A separate `hooks/list` query reports the querying process's state. |
-| Antigravity | A named entry in the user's `hooks.json` handles `run_command` and `manage_task` input delivery. Windows CLI 1.5.17 was observed to use `cmd /c` and to accept empty stdout with exit 0 as a pass. The adapter returns JSON to deny. The Windows wrapper exits 0 on launcher failure. | Start a new conversation. To refresh existing conversations, restart the hub. Repeat the probes after updates. Duplicate registrations can run twice. |
+## What it checks and what it misses
 
-For registration across sessions, use the installer. It writes only to user-level registrations. For a single Claude Code session, `claude --plugin-dir` followed by the absolute package path loads the native plugin. This route also requires Git Bash on Windows. Without it the hook commands fail in PowerShell. On hosts that honor `onFailure: continue`, calls proceed unchecked. SessionStart cannot issue its warning. The plugin uses the first eligible `python3` on POSIX, or `python.exe` then `py -3` on Windows, from absolute directories on `PATH` outside the workspace. With Python below 3.11 it skips checks and warns at SessionStart. Both Claude routes on POSIX require `/bin/sh` and `/bin/bash`. Use a trusted directory outside editable projects. Anyone who can change a project's files can change its project-local hooks. On Windows the Codex and Antigravity registrations select the PowerShell checker even when a request includes a different shell hint. On POSIX those registrations select the Bash checker. Actual shell selection in live Linux and macOS sessions is unmeasured.
+A test compares both groups of examples below with the actual decisions.
 
-`doctor` checks registration, interpreter availability, installed file hashes and synthetic events. It warns if Python is below 3.11. A passing result concerns the installed command. Run the probes in a fresh host session, then use `record-probe --host HOST --host-version VERSION` to record the running host version. On later checks pass it to `doctor --host HOST --host-version VERSION`. Disk and running versions can differ. Codex's trust hash covers the declaration. Review any change to the declaration, adapter or checker and renew trust after editing the declaration. The receipt binds the running version, file and declaration hashes and UTC timestamp. A mismatch or an older receipt is `stale`. Without an explicit running version or after a failed check, a matching receipt is `unverified`. A matching `operator-recorded` receipt represents a manual confirmation. The exit code tracks the synthetic check.
+### Bash
+
+<!-- examples:bash -->
+```bash
+# Blocked
+echo "run `npm test` first"
+now=`date`
+bash -c 'echo `date`'
+ssh host 'echo `date`'
+
+# Allowed
+echo 'run `npm test` first'
+echo "run \`npm test\` first"
+now=$(date)
+
+# Not checked
+bash release.sh
+printf '%s' 'echo `date`' | bash
+```
+
+- **Blocked.** Every backtick that Bash would run: outside quotes, inside double quotes and in a here-document whose delimiter is not quoted. A script passed to `bash -c`, `sh -c`, `eval` or `ssh` is read again the way the receiving shell reads it, up to three levels.
+- **Allowed.** Backticks stay literal in single quotes, `$'...'`, comments and here-documents with a quoted delimiter, and after exactly one backslash. Write an intended command substitution as `$(...)`. That form is never blocked.
+- **Missed.** Text piped into `bash`, commands inside script files, text given to `su -c`, `trap` or `$SHELL -c`, and text stored in a variable and run later. The hook does not stop `$variable` or `$(...)` from quietly changing text either. The checker's own `--strict` option also finds `$(...)` mixed into text, but the installed hooks cannot use it.
+- **Blocked without need.** Claude Code on Windows can halve consecutive backslashes in short commands. The checker reads both the original and the halved form, so a command that looks safe can be blocked. Text after an unfinished here-document counts as executed.
+- **Bounds.** Beyond 150 levels of nesting or 3 seconds of reading, the decision uses what was found so far.
+
+### PowerShell
+
+<!-- examples:powershell -->
+```powershell
+# Blocked
+gh pr create --title t --body "run `npm test` first"
+$n = "see `config`."; gh release create v1 --notes $n
+Set-Content note.md "the `build` folder"
+git commit -m "say `"hi`" now"
+
+# Allowed
+gh pr create --title t --body 'run `npm test` first'
+git commit -m "subject`n`n- one`n- two"
+Write-Host "the `build` folder"
+
+# Not checked
+.\release.ps1
+Invoke-RestMethod $url -Method Post -Body "run `npm test` first"
+```
+
+- **Blocked.** A command that sends damaged text out. Two things must be true.
+  - **The text is damaged.** A backtick disappears or forms a control character. In `` `build` ``, `` `b `` becomes a backspace, and the closing backtick vanishes together with nothing but the space, punctuation or letter it escapes. `` `n `` and `` `t `` count as damage when they start a code word, as in `` `npm `` or `` `test ``.
+  - **The text leaves.** It goes to gh or git, to `Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `New-Item -Value` or `Export-Csv`, to `>` or `>>`, or to a .NET file write such as `[IO.File]::WriteAllText`. The checker follows variables, pipes and function parameters backwards. A string given to `iex`, `powershell -Command` or `[scriptblock]::Create` is read once more as code.
+- **Allowed.** Clear escapes (`` `n `` `` `r`n `` `` `t `` `` `$ `` ` `` `) pass even in gh and git commands. Backticks stay literal in single quotes, `@'...'@`, comments and after `--%`. `` "$name`_x" ``, which ends a variable name, and line continuations pass. Damaged text that only reaches the screen passes too.
+- **Missed.** Commands inside `.ps1` files, PowerShell started from the Bash tool, `-EncodedCommand`, and `bash -c '...'` in single quotes. Text sent anywhere other than gh, git or a file, for example with `Invoke-RestMethod` or `curl.exe`. A `` `n… `` or `` `t… `` without a closing backtick that does not start a known code word counts as a line break or tab.
+- **Blocked without need.** `` `" `` in a gh or git argument, because Windows PowerShell 5.1 drops the double quote. PowerShell 7 keeps it, but the hook cannot tell which one will run the command. `` `u{1F680} ``, which only PowerShell 7 understands. A variable that held damaged text once, even if clean text replaced it before sending.
+- **Bounds.** A command longer than 400,000 characters, nested too deeply or not read within 3 seconds is blocked if it has a backtick and a gh, git or file write. So is a string that never closes.
+
+### When a command is blocked
+
+Write the text to a file **with a file-writing tool** and pass the path: `--body-file` or `--notes-file` for `gh`, `-F` for `git commit`, `-F body=@file` for `gh api`. Short text can go in single quotes. Creating the file with `Set-Content` or `@"..."@` damages the text in the same way and is blocked for the same reason.
+
+## Install and update
+
+You need **Python 3.11 or newer**. The installer refuses older versions, which are not tested. Run it from the package root with one of the hosts `claude`, `codex` or `antigravity`. With the Windows Python launcher, replace `python` with `py -3`. On Linux and macOS use `python3`.
+
+- **What it does.** The installer copies the files it needs into a `backtick-check-hook` directory beside your host settings and registers the hooks with the path of the Python that runs it. Other settings stay as they are. If the settings file is a link, the link stays and its target is changed.
+- **Moving or removing that Python turns the check off.** In a virtual environment the installer registers the Python behind it. Codex and Antigravity announce a missing Python when a conversation starts. Claude Code tests the hook at every start.
+- **Update.** Run the same `install` command from the new package. You do not have to uninstall first, and the counters stay. Codex asks for trust again when a declaration changes. Coming from v0.3.0 or older, trust two hooks: the check and the start notice.
+- **Go back.** Run `uninstall` before you install an older version. The installers up to v0.3.0 cannot read the Antigravity receipt of v0.4.0.
+- **Settings copy.** If a change fails, the installer restores the previous state. It does not create backup files, so that secrets in your settings do not spread to other files. Rewriting the JSON can change its indentation. Keep your own copy if you need the exact formatting.
+
+## Hosts
+
+Every installed hook has a time limit of 30 seconds. Within it, the checker gives up after 10 seconds.
+
+**Claude Code** checks Bash and Monitor calls with the Bash checker and PowerShell calls with the PowerShell checker.
+
+- Windows needs Git Bash. Without it the installer refuses. Linux and macOS use `/bin/sh` and `/bin/bash`.
+- At startup, resume, clear, compact and fork, a self-test sends sample input to the registered hooks and reports problems in the conversation. Subagents do not see that report.
+- It also works as a native plugin: `claude --plugin-dir` followed by the absolute package path. That covers one conversation and has no counters or session check. The plugin looks for Python on `PATH` outside the workspace. Use either the installer or the plugin, not both.
+- Shell commands embedded in a skill are not checked. Claude Code announces them through PreSkillShellCommand instead of PreToolUse, which this hook uses. [Claude Code hook reference](https://code.claude.com/docs/en/hooks)
+
+**Codex** checks shell tool calls, with the PowerShell checker on Windows and the Bash checker on Linux and macOS.
+
+- It skips the hooks until you trust them, in `/hooks` in the CLI or **Settings → Hooks** in the desktop app. If another window recorded the trust, restart Codex.
+- Codex does not tell the hook which shell will run a command. On Windows a command meant for `cmd` or Bash is still read as PowerShell, so the decision can be wrong. Pass the text of such commands in a file.
+- `write_stdin`, which types into a running process, does not reach the hook. [Codex hook coverage](https://developers.openai.com/codex/hooks/)
+
+**Antigravity** checks `run_command` and the input delivery of `manage_task`, with the same choice of checker as Codex.
+
+- This host cannot use quoted paths. If the Windows profile or the Python path has spaces or non-ASCII letters, the installer uses the 8.3 short name and refuses when there is none.
+- Restart the hub to reach conversations that are already open.
+
+On every host a command runs unchecked when the hook is missing, untrusted, fails or times out. A broken checker should not stop your work.
+
+## Diagnosis
+
+`doctor` checks the registration and the installed files and sends sample input to the registered commands. The first line is the result. `Reason` and `Fix` follow if something is wrong. The exit code is 0 when all is well and 1 otherwise. Add `--json` for programs.
+
+`Next steps` are not problems. After you have probed a conversation, `record-probe --host HOST --host-version VERSION` records it. A change of the hook files, the declaration or the host version makes that record `stale`.
 
 ## Local activity
 
@@ -33,23 +131,28 @@ python -I -X utf8 -B install.py report --host codex --json
 python -I -X utf8 -B install.py reset-stats --host codex
 ```
 
-The installer enables best-effort per-host counters. Checked includes plain calls, allowed and denied. Errors and checker timeouts appear separately. The adapter cannot observe an untrusted or missing hook, or a process killed by its host. Registration alone cannot establish trust. The last command clears only the selected host's counters. Storage issues, including a missing SQLite module, never change a verdict. Set `BACKTICK_CHECK_NO_STATS=1` in the host environment to opt out. [Storage and retention](SECURITY.md#local-diagnostics)
+| Shown as | Meaning |
+|---|---|
+| Checked | Allowed plus denied, including commands without a backtick. |
+| Denied | Number of blocks. Not the number of prevented accidents. |
+| Errors / Timeout | Checker failures / checks longer than 10 seconds. A hook that the host never started or killed cannot be counted. |
+| registered | Settings and installed files match the receipt. |
+| changed | Settings or installed files were changed after the installation. |
+| missing-python | The registered Python is gone and the check is off. |
+| other-version | The installed version differs from the package you are running. |
+| check-doctor | The state could not be read. `doctor` says why. |
 
-Automatic checks and matching active probe commands do not increment these totals. The standalone Claude native plugin runs without these counters and session markers.
+The counters are in `.backtick-check-hook.HOST.sqlite3` beside the host settings. For Claude Code, calls without a backtick add one byte each to `.backtick-check-hook.claude.plain`. Neither file holds commands, paths or conversation details. Automatic checks and the three probe lines are not counted. Updates and removal keep the counters.
 
-Claude's PreToolUse declarations set `onFailure` to `continue` for hook execution errors. An intentional exit 2 still denies the call. This option requires Claude Code 2.1.295 or newer. In offline strict validation, 2.1.248 and 2.1.252 reported no hook entries and accepted both this value and an invalid value. Version 2.1.330 rejected the invalid value. Live handling of this field is unverified on every version tested. [Claude Code hook reference](https://code.claude.com/docs/en/hooks)
-
-Codex and Antigravity use user hook declarations in this installation. Native Codex plugin trust can also cover bundled script changes. Native Antigravity plugins support a root `hooks.json` and paths relative to that root. This installer registers absolute installed paths. [Codex hook trust](https://developers.openai.com/codex/hooks/) · [Antigravity plugin layout](https://antigravity.google/docs/build-plugins.md)
+To switch them off, set `BACKTICK_CHECK_NO_STATS=1` before you start the host. A failure to count never changes a decision. [Storage and retention](SECURITY.md#local-diagnostics)
 
 ## Probe your host
 
-For an installed hook, run `python -I -X utf8 -B tools/verify_session.py start --host codex`. Submit the three generated lines separately in the host within ten minutes. For Claude Code, the default is Bash. Add `--shell powershell` to start a PowerShell probe.
+`python -I -X utf8 -B tools/verify_session.py start --host codex` prints a request and three commands. Within ten minutes, paste everything below the dashes into the conversation. Running the lines in your own terminal does not reach the hook. For the PowerShell tool of Claude Code add `--shell powershell`.
 
-Run `python -I -X utf8 -B tools/verify_session.py status --host codex` and check for three `PASS` results. `MISSING` indicates no observation and `FAIL` indicates an unexpected decision. Check that the host blocked the first call and printed normal results for the next two. This helper neither grants trust nor records confirmation. Use `clear --host codex` to remove markers. The static examples below cannot complete a generated challenge.
+`status` should show `PASS` three times. `MISSING` is a call the hook did not see. `FAIL` is an unexpected decision. `clear` removes the markers. This check does not replace the trust decision in Codex.
 
-On Windows, `doctor` exercises the installed Codex command under both cmd and PowerShell. The Codex adapter and interpreter paths may contain spaces and non-ASCII characters. For Codex the installer rejects characters it cannot quote safely for both command shells, including percent, exclamation, dollar and backtick characters. For Antigravity, the installer uses an unquoted, shell-safe absolute path or a Windows 8.3 short name for the same file. If neither is available it refuses installation. A Windows profile path with spaces needs a usable short-name alias for the settings path. If the interpreter path cannot be represented, rerun the installer with Python 3.11 or later from a shell-safe path. Removing a short-name alias later can break that registration. Rerun `doctor` after changing filesystem aliases. The Antigravity check exercises cmd with a raw command line and with an argument list. The live host's argument-passing convention is unmeasured.
-
-Send each line as its own shell tool call. For the Claude PowerShell tool or Windows Codex and Antigravity PowerShell routes, use the following commands.
+To see only the principle, send these lines through the shell tool one by one. The first must be blocked with `[backtick-check-hook]` and the positions `1:61, 1:63`. The others must run.
 
 ~~~powershell
 if ($false) { gh release create v0.0.0-probe --notes "probe `x` text" }
@@ -57,9 +160,7 @@ Write-Output "a`tb"
 echo plain
 ~~~
 
-The first call should stop before the shell runs. Look for `[backtick-check-hook]` anywhere in the message and the reported positions 1:61 and 1:63. The false branch keeps the release command inactive. The next two calls should return exit 0 and print a tab between a and b, then the word `plain`. If another hook blocks first, attribution is inconclusive.
-
-Use the Bash probes below only for Claude's Bash or Monitor tool or the POSIX Codex and Antigravity registrations. The first call should be blocked with the same marker. The other two should print their literal text.
+For a Bash tool use these.
 
 ~~~bash
 if false; then echo "probe `x` text"; fi
@@ -67,42 +168,46 @@ echo 'literal `x`'
 echo plain
 ~~~
 
-### Live host measurements
+### Checked on real hosts
 
-| Host | Running version | Mode | OS | Execution shell | Date / commit | Result |
-|---|---|---|---|---|---|---|
-| Claude Code | 2.1.330 | Local model fixture, actual CLI | Windows | Git Bash | 2026-12-12 | One blocked, two allowed. Three ordinary events counted, probe events excluded. |
-| Codex | 0.150.1 | app-server | Windows | PowerShell | 2026-12-12 | Registered hook count 0 → 1 → 0. The disposable profile required trust. Live verdict untested. |
-| Antigravity | 1.5.29 | Offline validation | Windows | PowerShell | 2026-12-12 | Accepted the hook configuration. Six adapter checks passed. Live verdict untested. |
+| Host | Version | Method | Result |
+|---|---|---|---|
+| Claude Code | 2.1.355 | `tools/live_check.py --host claude` on Windows | In the Bash and PowerShell tools the blocked command did not run and the allowed one did |
+| Codex CLI | 0.180.0-alpha.5 | `tools/live_check.py --host codex` on Windows, once with a model that calls the shell tool (`gpt-5.4`) and once with a model that calls it from code (`gpt-6.2-sol`) | In both ways the blocked command did not run and the allowed one did |
+| Antigravity | 1.6.2 | `agy plugin validate --strict` on Windows | No error or warning about the registration. Not tried in a real conversation |
+| Codex app | | | Not tried |
 
-These checks used isolated profiles for v0.3.0. Local adapter tests use synthetic events. Antigravity's hook protocol lists `decision` as required. Empty output was accepted as a pass in CLI 1.5.17 in review and automatic modes. How the host handles its own timeout is unmeasured. [Antigravity hooks](https://antigravity.google/docs/hooks.md)
+`tools/live_check.py` runs the installed CLI in a temporary profile while a scripted model on the same PC requests tool calls. Marker files show that a blocked command does not run and an allowed one does. No host was run on Linux or macOS. The automatic tests cover Windows with Python 3.11 to 3.15, two code pages, PowerShell 5.1 and 7 and Git Bash, and Ubuntu and macOS with Python 3.11 and 3.15. macOS uses its own Bash 3.2.
 
-## Limits and false positives
+## Response times
 
-- **Bash syntax.** The checker approximates Bash quoting and can miss rare constructs. Single quotes, ANSI-C quoted strings, quoted heredocs, comments and a single escaped backtick normally preserve literal text. The shipped hooks allow dollar-parenthesis substitutions. Only the checker CLI's `--strict` option checks some mixed-text substitutions. Scripts inside separately quoted shell or SSH arguments, and variable expansion that silently changes text, fall outside this check.
-- **Bash parsing limits.** The checker reads the raw command and a form with folded backslashes. On Windows it also accounts for Git Bash dropping carriage returns. A launcher with different quoting behavior can produce unnecessary blocks. Array subscripts can depend on the variable's runtime type. Incomplete heredocs can make later text ambiguous. At depth 150 or the three-second scan budget, the parser uses the findings so far. SessionStart checks Bash and Monitor at startup, resume, clear, compact and fork. A hook that never starts or is changed between checks can go undetected. SessionStart warnings are not visible to subagents.
-- **PowerShell scope.** The checker recognizes common text-writing forms of gh release, pr, issue and api, and git commit, tag, notes and merge. For inline-only publishing commands, it checks active backticks inside the publishing statement and statements connected to variables or subexpressions (`$n`, `$(...)`, including multi-hop variable chains) referenced by that command. Text-free commits (`git commit --no-edit`, `--amend --no-edit`, `-C`, `--reuse-message` without `-m`/`-F`/`-e`/`-t` or an upstream pipe), statement-local read-only `git tag`/`notes`/`merge` and `gh api` calls, and passive publishing verbs appearing only inside non-evaluated string literals or comments are excluded. Splatting (`@var`), pipeline/parameter variables (`$_`, `$PSItem`, `$args`, `$input`), dynamic variable setters (`Set-Variable`, `function`, `param`, `-OutVariable`), `[scriptblock]::Create`, `InvokeScript`, and code-level `&` calls on strings, variables or subexpressions fall back to whole-command checks. Earlier writes to a body file, commands in a `.ps1` script file, file flags hidden in variables (`$flag="--notes-file"` with a separate file write), dynamic command names, Start-Process and `-EncodedCommand` can still escape recognition. Examples outside the recognized set include gh repo edit --description, gh secret set --body, git stash -m and git commit-tree. If one shell starts another, the checker may parse for the wrong shell. Codex `write_stdin` input bypasses PreToolUse and receives no check. Some specialized Codex tool paths can also skip PreToolUse. Antigravity compares tool and argument names literally, including case. An unrecognized spelling receives no check. Input sent to a different kind of shell can be interpreted differently. [Codex hook coverage](https://developers.openai.com/codex/hooks/)
-- **PowerShell grammar and bounds.** Recognition can miss comments between command words, a single quote inside a comment immediately following an expression, a block-comment opener after a dollar sign, parenthesized option values, an implicit or line-split -Command, and indirect evaluation beyond three levels. Attached or abbreviated tag/merge message options can also be missed. Git prefixes are limited to 32 options and fallback searches after certain verbs to 4,000 characters. The checker refuses a command containing a backtick and a recognized publishing operation if it exceeds 400,000 characters or parsing is incomplete or unterminated.
-- **PowerShell exceptions.** A single static file publication can sit beside independent literal `Write-Host` or `Write-Output` statements with only tab, LF or CR escapes. A single LF escape joining two non-space characters in the double-quoted message of a standalone `git commit -m` or `--message` is also allowed. An unmatched Markdown backtick of the same form is indistinguishable.
-- **Conservative whole-command blocks.** An unrelated escape alongside a file, stdin or piped publishing command (`-F`, `--notes-file`, `--body-file`, `--input`, `-t`, `gh api -F`, or an upstream `|`), another statement that reads a variable referenced by an inline publishing command while using a live backtick, or indirect execution / dynamic variable constructs elsewhere in the command can still trigger a block. An expression-adjacent comment or text after the PowerShell stop-parsing token (`--%`) may be read as ordinary arguments. Separate unrelated operations and write publication text to a file before passing its name to Git or the GitHub CLI.
-- **Errors and timeouts.** A missing or untrusted hook, a missing interpreter, malformed input or a processing error can leave a command unchecked. Installed adapters allow the call after a 10-second checker timeout. Codex can also proceed after its 30-second host timeout. Claude Code can proceed unchecked after its 15-second PreToolUse timeout. Antigravity's adapter returns empty output if the checker exceeds 10 seconds, so a command can proceed unchecked. Its host declaration requests 15 seconds. On Windows a Git Bash hook's child process can outlive a timed-out wrapper. [Claude Code hook timeouts](https://code.claude.com/docs/en/hooks)
+| Command | Host | v0.3.0 | v0.4.0 |
+|---|---|---:|---:|
+| No backtick | Claude Code | 100.5 | 31.7 |
+| | Codex | 65.4 | 65.7 |
+| | Antigravity | 67.7 | 68.5 |
+| Blocked | Claude Code | 142.9 | 146.8 |
+| | Codex | 117.9 | 113.1 |
+| | Antigravity | 119.0 | 113.3 |
 
-### Python version and local launcher timings
+Medians of 15 runs after one warmup, in milliseconds. On GitHub's `windows-latest` the older and the newer version took turns within one job. Each run starts the installed hook command in a temporary home and checks its reply. [CI run with these numbers](https://github.com/Technoetic/backtick-check-hook/actions/runs/51233992074)
 
-**Why Python 3.11 is required.** Python 3.10 lacks possessive regex quantifiers. Its fallback uses ordinary quantifiers, so the PowerShell checker's runtime can grow exponentially with repeated CRLF continuations. A Python 3.10.11 measurement took 3.3 seconds for 20 continuations and 12.3 seconds for 22. If the checker reaches the hook's timeout the command can proceed unchecked. Use Python 3.11 or newer.
+- Most shell calls of Claude Code have no backtick. v0.3.0 started Python for each of them to count it. v0.4.0 looks for a backtick inside the shell and stops there, so it is about as fast as v0.2.0 with the counters on (medians of 7 alternating runs in another job of that CI run: v0.2.0 28.4, v0.4.0 28.7).
+- `python -I -X utf8 -B tools/benchmark.py` measures your own PC. Give `--baseline` the directory of an older version to compare two versions in turn.
 
-On 2026-12-12 both versions ran on the same Windows PC with Python 3.12.10. `python -I -X utf8 -B tools/benchmark.py` installs the hooks in a temporary profile, checks their replies and reports the median of seven synthetic runs after one warmup per case. Use `--root` to compare a trusted checkout. The v0.3.0 measurements include counters. All durations are in milliseconds.
+## Remove and troubleshoot
 
-| Installed hook | v0.2.0 plain | v0.3.0 plain | v0.2.0 deny | v0.3.0 deny |
-|---|---:|---:|---:|---:|
-| Claude Code (Git Bash) | 65.3 | 158.8 | 214.9 | 220.9 |
-| Codex (cmd) | 357.7 | 99.2 | 765.6 | 174.9 |
-| Antigravity (cmd) | 83.5 | 95.0 | 145.2 | 162.2 |
+`python -I -X utf8 -B install.py uninstall --host HOST` removes the registered hooks and the installed files. It also finds registrations you edited, as long as they point into this package's directory, and leaves all other hooks alone.
 
-Codex avoided the intermediate PowerShell launcher here. Installed Claude Code hooks now start Python even for plain calls to record totals. Actual session latency varies.
+- **Files that stay.** The counters (`.backtick-check-hook.HOST.sqlite3` and `.backtick-check-hook.claude.plain`) stay for a later installation. Close the host and delete them if you do not need them. `verify_session.py clear` removes the session markers (`.backtick-check-hook.HOST.probe`).
+- **Installed files have changed.** The installer does not overwrite files you edited. Save what you need from the named directory, delete it and install again.
+- **`An install lock exists`.** Make sure no other installer is running, then delete the named lock file.
+- **Every shell call is blocked.** Claude Code blocks a call when a hook exits with status 2, and a syntax error in the hook command can also end with 2. Repair or remove the registration in a text editor and start a new session.
 
-## Remove, troubleshoot and test
+## Tests
 
-Run `python -I -X utf8 -B install.py uninstall --host HOST` for the host you installed. The installer checks its installation record before removing owned files and handlers. If the package directory is already gone and registration remains, inspect the host configuration and remove the stale hook before reinstalling. If you manually removed a handler but still have the package, back up the current configuration and restore just the missing handler from the receipt’s `entries` in `backtick-check-hook/state.json` under its original event and matcher. Preserve other registrations, then rerun uninstall. If a malformed Claude hook blocks shell calls, disable the registration in the plugin screen or a text editor, then start a new session. A shell syntax error can itself produce exit 2, which Claude treats as a denial. Separately registered plugins and project hooks have their own registrations.
+On Windows set `$env:BACKTICK_TIMING_SCALE = '3'`, then run `python -B tools/test_windows.py 65001` and `python -B tools/test_windows.py 949`. Each uses a new console and temporary homes. On Linux and macOS run `python3 -I -X utf8 -B -m unittest discover -s tests`. Tests that need Git Bash or PowerShell 7 are skipped without them. `BACKTICK_TIMING_SCALE` only multiplies the time limits of the tests.
 
-On Windows, in PowerShell set `$env:BACKTICK_TIMING_SCALE = '3'` for the same allowance as CI, then run `python -B tools/test_windows.py 65001` and `python -B tools/test_windows.py 949`. Each command starts a separate console and runs the tests in temporary homes. Install Git Bash and PowerShell 7 for their respective tests. Windows PowerShell 5.1 is checked separately. The suite compares Bash 5.3 syntax with Git Bash. `BACKTICK_TIMING_SCALE` multiplies the absolute timing assertions (0.1, 0.5, 1.0 and 2.0 seconds). Choose a value greater than 0 and at most 10. Select 1 for a strict check against the original limits. The default is 1. The setting affects test time limits. When writing release notes and commit messages, create the text in a file editor and pass the file with `--notes-file`, `--body-file` or `git commit -F`.
+- The Bash checker is compared with the backticks that a real Bash runs. The PowerShell checker is compared with the syntax trees of the real PowerShell 5.1 and 7: strings, commands and assignments.
+- `tests/data/powershell_cases.jsonl` holds 386 synthetic commands by an author who did not know the rules. Five decisions differ from the author's answer, each with a reason.
+- `tools/check_upgrade.py` updates from an older version, goes back and uninstalls. `tools/live_check.py` tests with the installed Claude Code or Codex CLI.

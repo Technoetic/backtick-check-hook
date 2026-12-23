@@ -1,19 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="728" height="210" viewBox="0 0 728 210" role="img" aria-labelledby="title desc">
-  <title id="title">차단까지 걸린 시간</title>
-  <desc id="desc">Windows 설치형 훅의 차단 중앙값. Claude Code 220.9 ms, Codex 174.9 ms, Antigravity 162.2 ms.</desc><rect width="728" height="210" rx="12" fill="#0B0F1A" stroke="#27304A" stroke-width="1.5" />
-  <rect x="0" y="0" width="728" height="5" rx="2" fill="#00F5D4" />
-  <text x="26" y="38" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, Segoe UI, Arial, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" font-size="19" font-weight="700">차단까지 걸린 시간</text>
-  <text x="702" y="38" text-anchor="end" fill="#00F5D4" font-family="ui-monospace, SFMono-Regular, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="12" font-weight="700">합성 입력 · 7회 중앙값</text>
-  <text x="144" y="88" text-anchor="end" fill="#F8FAFC" font-family="Segoe UI, Arial, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" font-size="14" font-weight="600">Claude Code</text>
-  <rect x="156" y="70" width="442" height="26" rx="6" fill="#131621" />
-  <rect x="156" y="70" width="442" height="26" rx="6" fill="#00F5D4" />
-  <text x="610" y="88" fill="#00F5D4" font-family="ui-monospace, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="14" font-weight="700">220.9 ms</text>
-  <text x="144" y="130" text-anchor="end" fill="#F8FAFC" font-family="Segoe UI, Arial, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" font-size="14" font-weight="600">Codex</text>
-  <rect x="156" y="112" width="442" height="26" rx="6" fill="#131621" />
-  <rect x="156" y="112" width="350" height="26" rx="6" fill="#FFBB54" />
-  <text x="610" y="130" fill="#FFBB54" font-family="ui-monospace, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="14" font-weight="700">174.9 ms</text>
-  <text x="144" y="172" text-anchor="end" fill="#F8FAFC" font-family="Segoe UI, Arial, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" font-size="14" font-weight="600">Antigravity</text>
-  <rect x="156" y="154" width="442" height="26" rx="6" fill="#131621" />
-  <rect x="156" y="154" width="325" height="26" rx="6" fill="#C084FC" />
-  <text x="610" y="172" fill="#C084FC" font-family="ui-monospace, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="14" font-weight="700">162.2 ms</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="728" height="220" viewBox="0 0 728 220" role="img" aria-labelledby="title desc">
+  <title id="title">판정에 걸리는 시간</title>
+  <desc id="desc">판정에 걸리는 시간. 백틱이 없는 명령: Claude Code 32 ms, Codex 66 ms, Antigravity 68 ms. 막은 명령: Claude Code 147 ms, Codex 113 ms, Antigravity 113 ms.</desc>
+  <rect x="0.75" y="0.75" width="726.5" height="218.5" rx="12" fill="#0B0F1A" stroke="#27304A" stroke-width="1.5" />
+  <text x="26" y="38" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="19" font-weight="700">판정에 걸리는 시간</text>
+  <rect x="456" y="26" width="13" height="13" rx="3" fill="#12A594" />
+  <text x="476" y="38" fill="#A8B3C7" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">백틱이 없는 명령</text>
+  <rect x="608" y="26" width="13" height="13" rx="3" fill="#D08A1C" />
+  <text x="628" y="38" fill="#A8B3C7" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">막은 명령</text>
+  <text x="136" y="89" text-anchor="end" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="15" font-weight="600">Claude Code</text>
+  <path d="M150 68h97.5a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-97.5z" fill="#12A594" />
+  <text x="260.5" y="80" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">32 ms</text>
+  <path d="M150 85h466.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-466.0z" fill="#D08A1C" />
+  <text x="629.0" y="97" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">147 ms</text>
+  <text x="136" y="139" text-anchor="end" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="15" font-weight="600">Codex</text>
+  <path d="M150 118h206.3a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-206.3z" fill="#12A594" />
+  <text x="369.3" y="130" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">66 ms</text>
+  <path d="M150 135h358.1a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-358.1z" fill="#D08A1C" />
+  <text x="521.1" y="147" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">113 ms</text>
+  <text x="136" y="189" text-anchor="end" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="15" font-weight="600">Antigravity</text>
+  <path d="M150 168h215.3a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-215.3z" fill="#12A594" />
+  <text x="378.3" y="180" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">68 ms</text>
+  <path d="M150 185h358.7a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-358.7z" fill="#D08A1C" />
+  <text x="521.7" y="197" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">113 ms</text>
 </svg>
