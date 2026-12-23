@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="252" viewBox="0 0 880 252" role="img" aria-labelledby="title desc">
-  <title id="title">셸이 백틱을 읽기 전에 — Bash 명령 치환과 PowerShell의 Git·GitHub 게시 명령을 검사합니다.</title>
+  <title id="title">셸이 백틱을 읽기 전에 — Bash가 명령으로 실행하는 백틱과, PowerShell에서 gh·git·파일로 나가는 깨진 글을 막습니다.</title>
   <desc id="desc">셸 창의 프롬프트와 한 쌍의 백틱. Claude Code, Codex, Antigravity의 도구 호출 전에 검사합니다.</desc><defs><linearGradient id="heroBar" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#00F5D4" /><stop offset="50%" stop-color="#FFBB54" /><stop offset="100%" stop-color="#C084FC" /></linearGradient><linearGradient id="heroGlow" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00F5D4" stop-opacity="0.14" /><stop offset="55%" stop-color="#FFBB54" stop-opacity="0.10" /><stop offset="100%" stop-color="#0B0F1A" stop-opacity="0" /></linearGradient></defs>
   <rect width="880" height="252" rx="14" fill="#0B0F1A" stroke="#27304A" stroke-width="1.5" />
   <rect width="880" height="252" rx="14" fill="url(#heroGlow)" />
@@ -29,7 +29,7 @@
   <rect x="0" y="0" width="880" height="6" rx="3" fill="url(#heroBar)" />
   <text x="42" y="54" fill="#00F5D4" font-family="ui-monospace, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="13" font-weight="700" letter-spacing="1.5">PreToolUse</text>
   <text x="42" y="114" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, Segoe UI, Arial, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" font-size="40" font-weight="800">셸이 백틱을 읽기 전에</text>
-  <text x="42" y="154" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, Segoe UI, Arial, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" font-size="17">Bash 명령 치환과 PowerShell의 Git·GitHub 게시 명령을 검사합니다.</text>
+  <text x="42" y="146" fill="#CBD5E1" font-family="ui-sans-serif, system-ui, Segoe UI, Arial, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif" font-size="17">Bash가 명령으로 실행하는 백틱과,<tspan x="42" y="170">PowerShell에서 gh·git·파일로 나가는 깨진 글을 막습니다.</tspan></text>
   <rect x="42" y="190" width="125" height="30" rx="6" fill="#00F5D4" /><text x="104.5" y="210" text-anchor="middle" fill="#10131C" font-family="ui-monospace, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="12" font-weight="700">Claude Code</text>
   <rect x="179" y="190" width="84" height="30" rx="6" fill="#FFBB54" /><text x="221.0" y="210" text-anchor="middle" fill="#10131C" font-family="ui-monospace, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="12" font-weight="700">Codex</text>
   <rect x="275" y="190" width="125" height="30" rx="6" fill="#C084FC" /><text x="337.5" y="210" text-anchor="middle" fill="#10131C" font-family="ui-monospace, Consolas, 'Malgun Gothic', 'Apple SD Gothic Neo', monospace" font-size="12" font-weight="700">Antigravity</text>

@@ -8,7 +8,7 @@
 
 ![셸이 백틱을 읽기 전에](docs/art/hero.svg)
 
-코딩 에이전트가 셸로 릴리스 노트나 커밋 메시지를 쓰면 마크다운에 적은 코드 이름이 사라질 수 있습니다. Bash는 큰따옴표 안에서도 백틱 사이의 글을 **명령으로 실행**하고, PowerShell은 백틱과 다음 글자를 **이스케이프로 읽어** 글을 바꿉니다. 이 훅은 Claude Code·Codex·Antigravity가 셸을 부르기 전에 명령을 읽고, 그런 자리를 찾으면 막은 이유와 위치를 알려 줍니다.
+코딩 에이전트가 셸로 릴리스 노트나 커밋 메시지를 쓰면 마크다운에 적은 코드 이름이 사라질 수 있습니다. Bash는 큰따옴표 안에서도 백틱 사이의 글을 **명령으로 실행**하고, PowerShell은 백틱과 다음 글자를 **이스케이프로 읽어** 글을 바꿉니다. 이 훅은 Claude Code·Codex·Antigravity가 셸을 부르기 전에 명령을 읽고, 그런 자리가 있으면 막은 뒤 이유와 위치를 알려 줍니다.
 
 [설치](#install-and-check) · [내 대화에서 확인](#probe-your-host) · [한국어 상세 안내](README.ko.md) · [English guide](README.en.md)
 
@@ -22,10 +22,11 @@
 
 - **Bash:** 백틱이 명령을 실행하는 자리면 모두 막습니다. 일부러 쓴 명령 치환은 `` `date` `` 대신 `$(date)`로 쓰세요.
 - **PowerShell:** 백틱 때문에 실제로 깨진 글이 gh·git이나 파일로 들어갈 때 막습니다. 줄바꿈 `` `n ``처럼 뜻이 분명한 이스케이프와 화면에만 나오는 글은 통과합니다.
+- **Windows의 Codex와 Antigravity:** 모든 명령을 PowerShell 규칙으로 읽으므로 위 표의 Bash 예를 막지 못합니다. [호스트마다 쓰는 규칙](#install-and-check)
 
 ```mermaid
 flowchart TD
-    event["호스트가 셸 명령을 보내기 전"]:::entry --> shell{"어느 셸의 명령인가?"}:::entry
+    event["호스트가 셸 명령을 실행하기 전"]:::entry --> shell{"어느 셸의 규칙으로 읽나?"}:::entry
     shell -->|Bash| b["백틱이 명령을 실행하는 자리인가?"]:::bash
     shell -->|PowerShell| p["깨진 글이 gh·git·파일로 가는가?"]:::ps
     b -->|예| deny["이유와 위치를 알려 주고 막음"]:::deny
@@ -46,32 +47,34 @@ flowchart TD
 
 ## 🚀 설치와 확인
 
-[릴리스 ZIP](https://github.com/Technoetic/backtick-check-hook/releases/download/v0.4.0/backtick-check-hook-0.4.0.zip)을 풀고 `install.py`가 있는 폴더에서 시작하세요. 다음은 **Windows에서 Codex**에 설치하는 예입니다.
+> [!IMPORTANT]
+> **Python 3.11 이상**이 필요합니다. Windows에서 **Claude Code**를 쓸 때는 **Git Bash**도 필요합니다.
+
+[릴리스 ZIP](https://github.com/Technoetic/backtick-check-hook/releases/download/v0.4.0/backtick-check-hook-0.4.0.zip)을 풀고 `install.py`가 있는 폴더에서 실행하세요. 다음은 **Windows에서 Codex**에 설치하는 예입니다. `--host` 값은 아래 표에서 고르세요. `python` 명령이 없으면 `py -3`으로, Linux와 macOS에서는 `python3`로 바꾸세요.
 
 ```powershell
 python -I -X utf8 -B install.py install --host codex
 python -I -X utf8 -B install.py doctor --host codex
 ```
 
-설치가 정상이면 `doctor`의 첫 줄이 아래와 같습니다. 그 밑의 `Next steps`는 고장이 아니라 남은 할 일입니다.
+설치가 정상이면 `doctor`가 아래 줄을 보여 줍니다. 느린 PC에서는 1분쯤 걸릴 수 있습니다. 그 밑의 `Next steps`는 고장이 아니라 남은 할 일입니다.
 
 ```text
 codex: OK. The installed hook passed its test commands (version 0.4.0, Python 3.12.10).
 ```
 
-> [!IMPORTANT]
-> **Python 3.11 이상**이 필요합니다. Windows에서 **Claude Code**를 쓸 때는 **Git Bash**도 필요합니다. Linux와 macOS에서는 위 명령의 `python`을 `python3`로 바꾸세요.
+| 호스트 | `--host` 값 | 검사 규칙 | 설치한 뒤 |
+|---|---|---|---|
+| Claude Code | `claude` | Bash 도구는 Bash, PowerShell 도구는 PowerShell | 새 대화를 엽니다. |
+| Codex | `codex` | Windows에서는 PowerShell, Linux와 macOS에서는 Bash | CLI의 <kbd>/hooks</kbd>나 데스크톱 앱의 **Settings → Hooks**에서 이 패키지의 훅 두 개를 신뢰하고 새 대화를 엽니다. 신뢰하기 전에는 Codex가 훅을 말없이 건너뜁니다. |
+| Antigravity | `antigravity` | Codex와 같음 | 새 대화를 엽니다. 열려 있던 대화에도 적용하려면 허브를 다시 시작합니다. |
 
-| 호스트 | `--host` 값 | 설치한 뒤 |
-|---|---|---|
-| Claude Code | `claude` | 새 대화를 엽니다. |
-| Codex | `codex` | CLI의 <kbd>/hooks</kbd>나 데스크톱 앱의 **Settings → Hooks**에서 이 패키지의 훅 두 개를 신뢰하고 새 대화를 엽니다. 신뢰하기 전에는 Codex가 훅을 말없이 건너뜁니다. |
-| Antigravity | `antigravity` | 새 대화를 엽니다. 열려 있던 대화에도 적용하려면 허브를 다시 시작합니다. |
+**ZIP을 푼 폴더는 남겨 두세요.** 훅은 따로 복사된 파일로 돌지만 `doctor`·`report`·`uninstall`은 이 폴더에서 실행합니다. 지웠다면 릴리스 ZIP을 다시 받으세요.
 
 **업데이트:** 새 ZIP을 풀고 같은 `install` 명령을 실행하면 그 자리에서 바뀝니다. 실행 횟수 집계는 남습니다. v0.3.0 이하에서 올라온 Codex에서는 훅을 다시 신뢰해야 합니다.
 
 > [!CAUTION]
-> 훅은 사용자 권한으로 실행됩니다. 다른 사람이 고칠 수 있는 프로젝트 폴더 밖에 신뢰할 수 있는 사본을 두세요. [보안과 신뢰](SECURITY.md)
+> 훅은 내 사용자 권한으로 실행됩니다. ZIP을 푼 폴더를 다른 사람이 고칠 수 있는 프로젝트 안에 두지 마세요. [보안과 신뢰](SECURITY.md)
 
 <a name="probe-your-host"></a>
 
@@ -81,7 +84,8 @@ codex: OK. The installed hook passed its test commands (version 0.4.0, Python 3.
 
 1. `python -I -X utf8 -B tools/verify_session.py start --host codex`를 실행합니다.
 2. 점선 아래에 나온 요청문과 세 줄을 10분 안에 **통째로 대화창에 붙여 넣습니다.** 직접 연 터미널에서 실행하면 훅을 거치지 않습니다.
-3. 첫 줄은 `[backtick-check-hook]` 문구와 함께 막히고 나머지 두 줄은 실행되어야 합니다. `python -I -X utf8 -B tools/verify_session.py status --host codex`에 `PASS`가 세 번 나오면 끝입니다. `MISSING`은 훅이 보지 못한 호출입니다.
+3. 첫 줄은 `[backtick-check-hook]` 문구와 함께 막히고 나머지 두 줄은 실행되어야 합니다. `python -I -X utf8 -B tools/verify_session.py status --host codex`에 `PASS`가 세 번 나오면 통과입니다. `MISSING`은 훅이 보지 못한 호출입니다.
+4. 통과한 결과를 남기려면 `python -I -X utf8 -B install.py record-probe --host codex --host-version 버전`을 실행합니다. `버전`에는 지금 쓰는 Codex의 버전 번호를 넣습니다.
 
 ## 📈 실제로 몇 번 작동했나요?
 
@@ -94,8 +98,8 @@ codex       0.4.0    registered           6       5       1       0       0  202
 antigravity -        not-installed        0       0       0       0       0  -
 ```
 
-- **Checked**는 통과와 차단을 더한 수입니다. 오류와 시간 초과는 따로 셉니다.
-- **registered**는 설정과 설치 파일이 맞는다는 뜻입니다. 호스트가 훅을 실제로 부르는지는 위의 세 줄로 확인하세요.
+- **Checked**는 통과와 차단을 더한 수입니다. 오류와 시간 초과는 따로 셉니다. 위의 확인용 세 줄은 세지 않습니다.
+- **registered**는 설정과 설치 파일이 설치할 때 그대로라는 뜻입니다. 호스트가 훅을 실제로 부르는지는 위의 세 줄로 확인하세요.
 - 명령 원문은 저장하지 않습니다. 결과별 횟수와 마지막 시각만 이 PC에 남습니다. [저장 위치·끄기·초기화](README.ko.md#로컬-통계)
 
 <a name="limits-and-false-positives"></a>
@@ -136,7 +140,9 @@ v0.2.0과 v0.3.0에서 업데이트하고, 되돌리고, 제거하는 과정도 
 python -I -X utf8 -B install.py uninstall --host codex
 ```
 
-Claude Code 설정에 문법 오류가 생겨 셸 호출이 모두 막히면 텍스트 편집기로 고친 뒤 새 대화를 여세요. 나머지 문제는 `doctor`가 이유와 고치는 명령을 알려 줍니다. [제거한 뒤 남는 파일과 문제 해결](README.ko.md#제거와-문제-해결) · [변경 기록](CHANGELOG.md)
+- **Claude Code의 셸 호출이 모두 막히면** 설정에 등록된 훅 명령이 깨진 것입니다. 직접 연 터미널에서 `install` 명령을 다시 실행하고 새 대화를 여세요.
+- **`settings.json`의 JSON이 깨지면** 반대로 훅이 돌지 않아 명령이 검사 없이 실행됩니다. `doctor`가 알려 주는 줄을 편집기로 고치고 새 대화를 여세요.
+- 나머지 문제는 `doctor`가 이유와 고치는 명령을 알려 줍니다. [제거한 뒤 남는 파일과 문제 해결](README.ko.md#제거와-문제-해결) · [변경 기록](CHANGELOG.md)
 
 <details>
 <summary><strong>코드에서 검사기와 시험 찾기</strong></summary>

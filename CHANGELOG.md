@@ -4,32 +4,42 @@
 
 **PowerShell**
 
-- The checker judges what a command sends, not which command names appear in it. It blocks text that a backtick damages when the text goes to gh, git or a file, and follows variables, pipes, function parameters and nested code backwards. Clear escapes such as `` `n `` pass in every command.
+- The checker judges what a command sends, not which command names appear in it. It blocks text that a backtick damages when the text goes to gh, git or a file, and follows variables, pipes, functions and nested code backwards. Text that only reaches the screen passes. Clear escapes such as `` `n `` pass in every command.
 - Writing damaged text to a file with `Set-Content`, `Out-File`, `>` and similar is now blocked. That was the usual way around the old rule, and the file was as damaged as the argument.
 - 386 synthetic commands by an author who did not know the rules are part of the tests. Real PowerShell 5.1 and 7 syntax trees check how the text is read.
 
 **Bash**
 
-- Scripts passed to `bash -c`, `sh -c`, `eval` and `ssh` are read as the receiving shell reads them, up to three levels.
-- Text after a here-document that never reaches its delimiter is read as commands.
+- Scripts passed to `bash -c`, `sh -c`, `eval` and `ssh` are read as the receiving shell reads them, up to three levels. So is text that `bash`, `sh`, `ssh` or `docker exec` gets from a quoted here-document or `<<<`. When such a script is blocked, the message suggests what works there.
 - Reading stops after 3 seconds, and the decision uses what was found until then.
 - Doubled backslashes are halved only on Windows, where the launcher of Git Bash does it.
 
+**All hosts**
+
+- A command that holds half of a surrogate pair, such as a cut emoji, is checked. The installed hooks used to let it run unchecked.
+
+**Codex**
+
+- When the hook file is gone, commands run unchecked, as on the other hosts. In 0.3.0, `uninstall` during an open conversation blocked every later shell call in it.
+- The reason for a block stays readable when the PowerShell adapter runs without a console.
+
 **Claude Code**
 
-- A call without a backtick no longer starts Python. The hook is as fast as in 0.2.0 again, with the counters on.
+- A call without a backtick no longer starts Python. Such calls are as fast as in 0.2.0 again, with the counters on.
+- The native plugin still ignores a Python inside the folder you open, such as your home folder. When that turns the check off, the start notice now says why.
 
 **Installer**
 
 - Registers a Python that lasts: the base interpreter instead of a virtual environment, with a warning for conda environments. Codex and Antigravity announce a missing Python when a conversation starts.
-- `doctor` prints a result, a reason and a fix. `--json` gives the old machine-readable form. `report` shows the installed version and one of six states.
-- `uninstall` removes registrations that were edited, and those left after the installation directory was deleted. A settings file that is a link stays a link. Error messages name the file, line and column, never the content.
+- `doctor` prints a result, a reason and a fix, and reports a hook that your settings switch off. `--json` gives the old machine-readable form. `report` shows the installed version and one of seven states.
+- `uninstall` removes registrations that you edited, even with `$HOME`, `~` or `/c/` in the path, and those left after the installation directory was deleted. A settings file that is a link stays a link. Error messages name the file, line and column, never the content.
+- `install` restores missing files, and `uninstall` works without them. If you edited or added files, the message gives the command that finishes the job.
 - Every hook has a limit of 30 seconds. On a busy PC the old 15 seconds could end the check before it decided.
 
 **Tools and tests**
 
-- `tools/check_upgrade.py`, `tools/live_check.py` and `tools/benchmark.py --baseline`. `tools/verify_session.py` prints a request to paste.
-- CI adds macOS and updates from 0.2.0 and 0.3.0.
+- New: `tools/check_upgrade.py`, `tools/live_check.py`, and `--baseline` and `--host` for `tools/benchmark.py`. `tools/verify_session.py` prints a request to paste, and its `status` shows the results even after ten minutes.
+- CI adds macOS and updates from 0.2.0 and 0.3.0. A new push cancels the older run of its branch.
 
 **When you update:** Codex asks for trust again, for two hooks. Uninstall before you go back to 0.3.0 or older.
 

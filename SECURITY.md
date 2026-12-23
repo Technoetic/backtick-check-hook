@@ -12,11 +12,11 @@ This package helps text survive a shell. It is not a security boundary. A comman
 
 - The checkers get the event on standard input. They use the Python standard library only, never run the command, never open the network and never store the command text.
 - The host receives the reason for a block. The reason can contain the command name and a short excerpt, and the host may keep it in its own transcript.
-- The registered Python commands ignore `PYTHON*` variables and the working directory. The plugin looks for Python on `PATH` and skips the workspace and the Microsoft Store aliases.
+- The registered Python commands ignore `PYTHON*` variables and the working directory. The plugin looks for Python on `PATH` and skips the workspace and the Microsoft Store aliases. If the only Python is inside the workspace, the check is off and the start notice says so.
 
 ## What the installer changes
 
-- It writes the host settings file and one directory, `backtick-check-hook`, beside it. A receipt in that directory lists the SHA-256 of each installed file. `doctor` and `report` compare them. This finds an accidental change. Someone who can write to the directory can change the receipt as well.
+- It writes the host settings file and one directory, `backtick-check-hook`, beside it. The record `state.json` in that directory lists the SHA-256 of each installed file. `doctor` and `report` compare them. This finds an accidental change. Someone who can write to the directory can change the record as well.
 - It keeps no copy of your settings, because settings can hold secrets and a copy would spread them. If a change fails, the previous file and directory are put back.
 - Codex and Antigravity get a second hook for the start of a conversation. It looks whether the registered Python and the checker still exist and prints a notice if not. It reads nothing else.
 
@@ -25,6 +25,7 @@ This package helps text survive a shell. It is not a security boundary. A comman
 The installed hooks count results in `.backtick-check-hook.HOST.sqlite3` beside the host settings, with the time of the latest event per result. For Claude Code, a call without a backtick adds one byte to `.backtick-check-hook.claude.plain`. Neither file holds command text, arguments, project names, session IDs or user IDs. Other users who can read the profile can see the counts and times.
 
 - Counting is best effort. The host may stop a hook, Python may fail to start, or the file may be busy. A zero does not prove that the hook ran.
+- A Claude Code event without a backtick counts as allowed without being parsed, so a malformed event counts too.
 - `BACKTICK_CHECK_NO_STATS=1` in the environment of the host turns counting off. `install.py reset-stats --host HOST` clears the totals of one host.
 - `uninstall` keeps both files. Close the host before you delete them.
 - SQLite needs a local file system with working locks.
