@@ -50,6 +50,10 @@ EVIDENCE = (
     # 여는 백틱: 제어 문자가 되거나 사라지는 글자
     "¤abc123¤ now", "¤build¤ now", "¤foo¤ now", "¤verify¤ now", "¤env¤ now", "¤echo¤ now", "¤1.2.3¤ now", "¤0x1F¤ now", "a ¤.env¤ file",
     "the ¤-Force¤ flag", "¤/etc/hosts¤ file", "¤_private¤ name", "¤u{1F600} hi",
+    # 닫는 백틱에 붙은 괄호와 's. 짝이 맞는 괄호와 줄임말은 군더더기 이스케이프다
+    "- ¬threshold¤(기본값 0.5): 기준", "¬nanoid¤(default 3), x", "¬tokio¤[^1] x", "¬tokio¤<br>", "¬$HOME¤(사용자 폴더)", "¬nerdctl ps¤(목록)",
+    "¬nanoid¤'s alphabet", "¬$PSScriptRoot¤'s parent", "Fix ¬tokio¤’s timeout",
+    "¬nsum¬(x¬) and ¬[y¬]", "¬nsee ¬(x", "¬nit¬'s fine", "¬nThat¬'s it", "¬nthat¬'s it", "¬nask bob¬'s boss", "¬nanoid¬'sx", "bob¬'s desk",
     # `r: 글자가 이어지면 코드 표기, 아니면 줄 되돌림
     "¤run¤ now", "we¤re here", "10%¬r20%", "a¬r¬nb", "¬r다음", "a¬r?¬nb",
     # `n·`t: 뜻이 분명한 이스케이프와 코드 낱말
@@ -440,6 +444,9 @@ ALLOW = {
     "unrelated-condition-on-the-variable": "if ($n -eq \"use ¬x¬ now\") { gh pr comment 1 -b $n }",
     "unrelated-block-on-the-same-line": "if ($a) { \"use ¬x¬ now\" } git status",
     "unrelated-if-body": "'a' | ForEach-Object { if ($a) { \"use ¬x¬ now\" } else { gh pr comment 1 -b $_ } }",
+    "unrelated-throw-in-a-function": "function Repo { $r = gh repo view; if (!$r) { throw \"Run ¬gh auth login¬ first.\" }; return $r }; gh api \"repos/$(Repo)/releases\"",
+    "unrelated-throw-in-a-value": "$v = if ($a) { '1' } else { throw \"¬VERSION¬ is missing\" }; git tag \"v$v\"",
+    "unrelated-error-in-a-function": "function Conf { if ($a) { Write-Error \"¬config.json¬ is missing\" }; '{}' }; Conf | Set-Content a.json",
     "unrelated-index": "$h[\"use ¬x¬ now\"]=git status",
     "unrelated-loop-body": "foreach ($n in $names) { Write-Host \"use ¬x¬ $n\" }; git add $n",
     "unrelated-block-item": "$files | ForEach-Object { Write-Host \"use ¬x¬ $_\"; git add $_ }",

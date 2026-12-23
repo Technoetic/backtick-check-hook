@@ -327,7 +327,10 @@ _CODE_WORD = re.compile("(?:" + "|".join("""
 _CONTRACTION = re.compile(r"(?i)(?<![a-z])(?:do|does|did|is|are|was|were|has|have|had|ca|wo|could|should|would|must|need|might)n$")
 _VAR_TAIL = re.compile(r"(?<!" + BT + r")\$(?:\{[^{}\r\n]*\}|(?:\w+:)?\w+)$")      # "$name`_x", "$v`을": 백틱으로 변수 이름을 끊는 관용구
 _ESCAPABLE = frozenset("()[]{}<>|&;,@#%=!*?^~:\\._/+" + SQ)       # 필요 없는데도 이스케이프하곤 하는 기호. 결과는 같다
-_CLOSING = frozenset(",;:!?)]}>*|./+" + SQ)                        # 코드 표기의 닫는 백틱 뒤에 올 만한 기호
+_ATTACHED = frozenset("([<")                                       # 닫는 백틱에 붙여 쓰는 기호. 뒤에 글자가 와도 된다: `size`(기본 3)
+_CLOSING = _ATTACHED | frozenset(",;:!?)]}>*|./+" + SQ)            # 코드 표기의 닫는 백틱 뒤에 올 만한 기호
+# `nanoid`'s: 여는 백틱 뒤가 낱말 하나고 's로 끝난다. it`'s 같은 줄임말의 아포스트로피는 아니다
+_POSSESSIVE = re.compile(r"(?!(?:it|that|there|here|what|who|where|let|he|she|how)`)[^\s`]+`[" + SQ + r"]s(?!\w)", re.I)
 _PAIRS = frozenset(("()", "[]", "{}", "<>"))
 _LITERAL = re.compile(r"(?:[0abefv](?![\w./-]|``)|[nrt](?![A-Za-z_]|``))|\s|$")   # 여는 표지가 아닌 ``: 만들어 낼 스크립트의 `t나 줄 이음
 _CLOSED = re.compile("[^" + BT + "\r\n]+" + BT * 2 + "(?!n(?![a-z])|r" + BT + "n)")   # 그래도 같은 줄에 닫는 ``가 있으면 연 것이다: ``v1.2``
@@ -353,6 +356,7 @@ def _damage(text, start, end, ticks):
         return hurt, quotes
     opened = False                # 글자로 남는 ``가 코드 표기를 열었는지
     partner = ""                  # 앞의 이스케이프가 실은 여는 백틱일 수 있는지: `tasks면 "n", `$HOME이면 "$"
+    inside = end                  # 그 이스케이프 다음 자리
     escaped = -1                  # 바로 앞 이스케이프가 끝난 자리
     k = 0
     while k < len(ticks):
@@ -380,13 +384,13 @@ def _damage(text, start, end, ticks):
             else:
                 opened = not _LITERAL.match(text, escaped, end) or _CLOSED.match(text, escaped, end) is not None
         elif c == "$":
-            partner = partner or "$"
+            partner, inside = partner or "$", escaped
         elif c and c in DQ:
             if text[p - 1:p] != "\\":                  # \`" 는 5.1에서 따옴표를 살리는 관용구다
                 quotes.append(p)
         elif c in ("n", "t"):
             if nxt in _SMALL:
-                partner = "n"
+                partner, inside = "n", escaped
             if _CODE_WORD.match(text, p + 1, end) or (
                     c == "t" and not _ascii_word(nxt) and _CONTRACTION.search(text, max(start, p - 8), p)):   # don`t
                 hurt.append(p)
@@ -399,7 +403,8 @@ def _damage(text, start, end, ticks):
                 _VAR_TAIL.search(text, max(start, p - 80), p)):
             pass
         elif c in _ESCAPABLE or c == "-" and nxt == " ":       # "`- 항목"은 목록 표시를 이스케이프한 것이다
-            loose.append((p, c, partner, before, nxt))
+            joined = c in _ATTACHED or c in SQ and _POSSESSIVE.match(text, inside, p + 4)
+            loose.append((p, c, partner, before, nxt, joined))
         else:                                          # 글자·한글·공백·줄바꿈·. - / 앞: 백틱이 사라지거나 제어 문자가 된다
             hurt.append(p)
     if loose:
@@ -409,8 +414,8 @@ def _damage(text, start, end, ticks):
                 rest.pop()
             else:
                 rest.append(item)
-        for _, c, partner, before, nxt in rest:       # `@types`, 처럼 여는 자리와 닫는 자리가 있으면 코드 표기고, 아니면 군더더기다
-            if not before.isspace() and not _ascii_word(nxt):
+        for _, c, partner, before, nxt, joined in rest:       # `@types`, 처럼 여는 자리와 닫는 자리가 있으면 코드 표기고, 아니면 군더더기다
+            if not before.isspace() and (joined or not _ascii_word(nxt)):
                 if c in opening:                      # `*굵게`*: 같은 기호로 여닫았다
                     opening.remove(c)
                     continue
@@ -444,8 +449,8 @@ _CONTROL = frozenset(("if", "elseif", "else", "foreach", "for", "while", "do", "
 _DEFINES = frozenset(("function", "filter"))
 _REOPEN = frozenset(("else", "elseif", "catch", "finally", "until"))
 _SCREEN = frozenset(("write-host", "write-warning", "write-verbose", "write-debug", "write-information", "write-progress",
-                     "read-host"))
-_CONSOLE = _SCREEN | {"write-output", "write", "echo", "write-error", "throw"}
+                     "read-host", "write-error", "throw"))
+_CONSOLE = _SCREEN | {"write-output", "write", "echo"}
 _PASSES = _CONTROL | {"", "{", "foreach-object", "%", "write-output", "write", "echo", "return"}    # 글을 그대로 넘기는 마디
 _WRITERS = frozenset(("set-content", "add-content", "out-file", "tee-object", "export-csv", "export-clixml", "new-item",
                       "sc", "ac", "tee", "epcsv", "ni"))
