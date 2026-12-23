@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="728" height="220" viewBox="0 0 728 220" role="img" aria-labelledby="title desc">
   <title id="title">판정에 걸리는 시간</title>
-  <desc id="desc">판정에 걸리는 시간. 백틱이 없는 명령: Claude Code 32 ms, Codex 66 ms, Antigravity 68 ms. 막은 명령: Claude Code 147 ms, Codex 113 ms, Antigravity 113 ms.</desc>
+  <desc id="desc">판정에 걸리는 시간. 백틱이 없는 명령: Claude Code 41 ms, Codex 85 ms, Antigravity 86 ms. 막은 명령: Claude Code 191 ms, Codex 147 ms, Antigravity 171 ms.</desc>
   <rect x="0.75" y="0.75" width="726.5" height="218.5" rx="12" fill="#0B0F1A" stroke="#27304A" stroke-width="1.5" />
   <text x="26" y="38" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="19" font-weight="700">판정에 걸리는 시간</text>
   <rect x="456" y="26" width="13" height="13" rx="3" fill="#12A594" />
@@ -8,18 +8,18 @@
   <rect x="608" y="26" width="13" height="13" rx="3" fill="#D08A1C" />
   <text x="628" y="38" fill="#A8B3C7" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">막은 명령</text>
   <text x="136" y="89" text-anchor="end" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="15" font-weight="600">Claude Code</text>
-  <path d="M150 68h97.5a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-97.5z" fill="#12A594" />
-  <text x="260.5" y="80" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">32 ms</text>
+  <path d="M150 68h95.5a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-95.5z" fill="#12A594" />
+  <text x="258.5" y="80" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">41 ms</text>
   <path d="M150 85h466.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-466.0z" fill="#D08A1C" />
-  <text x="629.0" y="97" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">147 ms</text>
+  <text x="629.0" y="97" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">191 ms</text>
   <text x="136" y="139" text-anchor="end" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="15" font-weight="600">Codex</text>
-  <path d="M150 118h206.3a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-206.3z" fill="#12A594" />
-  <text x="369.3" y="130" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">66 ms</text>
-  <path d="M150 135h358.1a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-358.1z" fill="#D08A1C" />
-  <text x="521.1" y="147" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">113 ms</text>
+  <path d="M150 118h204.8a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-204.8z" fill="#12A594" />
+  <text x="367.8" y="130" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">85 ms</text>
+  <path d="M150 135h356.4a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-356.4z" fill="#D08A1C" />
+  <text x="519.4" y="147" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">147 ms</text>
   <text x="136" y="189" text-anchor="end" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="15" font-weight="600">Antigravity</text>
-  <path d="M150 168h215.3a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-215.3z" fill="#12A594" />
-  <text x="378.3" y="180" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">68 ms</text>
-  <path d="M150 185h358.7a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-358.7z" fill="#D08A1C" />
-  <text x="521.7" y="197" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">113 ms</text>
+  <path d="M150 168h207.0a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-207.0z" fill="#12A594" />
+  <text x="370.0" y="180" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">86 ms</text>
+  <path d="M150 185h415.1a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-415.1z" fill="#D08A1C" />
+  <text x="578.1" y="197" fill="#F8FAFC" font-family="'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', Arial, sans-serif" font-size="14">171 ms</text>
 </svg>

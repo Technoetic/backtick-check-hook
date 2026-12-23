@@ -51,8 +51,15 @@ printf '%s' 'echo `date`' | bash
 
 - **Blocked.** Every backtick that Bash would run: outside quotes, inside double quotes and in a here-document whose delimiter is not quoted. A script passed to `bash -c`, `sh -c`, `eval` or `ssh`, and text given to `bash`, `sh`, `ssh`, `docker exec` or `chroot` with a here-document or `<<<`, is read again the way the receiving shell reads it, up to three levels.
 - **Allowed.** Backticks stay literal in single quotes, `$'...'`, comments and here-documents with a quoted delimiter, and after exactly one backslash. Text for another shell, as above, is the exception. Write an intended command substitution as `$(...)`. That form is never blocked.
-- **Missed.** Text piped into `bash` (only `cat <<'EOF' | bash` is read), commands inside script files, and text stored in a variable and run later. A here-document attached to a group (`{ bash; } <<'EOF'`) or to an `ssh` whose host cannot be told apart, as in `ssh $OPTIONS $HOST`. The same goes for other commands that run text in a shell, such as `su -c`, `trap`, `$SHELL -c`, `watch`, `parallel` or `git submodule foreach`. The hook does not stop `$variable` or `$(...)` from quietly changing text either. Only running the checker yourself with `--strict` finds `$(...)` mixed into text.
-- **Blocked without need.** Claude Code on Windows can halve consecutive backslashes in short commands. The checker reads both the original and the halved form, so a command that looks safe can be blocked. When `$( )` closes before the body of a here-document inside it, as in `$(cat <<'EOF')`, every backtick after it counts as executed.
+- **Missed.**
+  - Text piped into `bash`. Only `cat <<'EOF' | bash` is read.
+  - Commands inside script files, and text stored in a variable and run later.
+  - A here-document attached to a group (`{ bash; } <<'EOF'`) or to an `ssh` whose host cannot be told apart, as in `ssh $OPTIONS $HOST`.
+  - Other commands that run text in a shell, such as `su -c`, `trap`, `$SHELL -c`, `watch`, `parallel` or `git submodule foreach`.
+  - `$variable` or `$(...)` quietly changing text. Only running the checker yourself with `--strict` finds `$(...)` mixed into text.
+- **Blocked without need.**
+  - A command that is safe only because of consecutive backslashes. Claude Code on Windows can halve them in short commands, so the checker reads both the original and the halved form.
+  - Backticks after a `$( )` that closes before the body of its here-document, as in `$(cat <<'EOF')`. All of them count as executed.
 - **Bounds.** Beyond 150 levels of nesting or 3 seconds of reading, the decision uses what was found so far.
 
 ### PowerShell
@@ -79,8 +86,18 @@ Invoke-RestMethod $url -Method Post -Body "run `npm test` first"
   - **The text is damaged.** A backtick disappears or forms a control character. In `` `build` ``, `` `b `` becomes a backspace, and the closing backtick before a space or punctuation disappears. The character after it stays. `` `n `` and `` `t `` count as damage when they start a code word, as in `` `npm `` or `` `test ``.
   - **The text leaves.** It goes to gh or git, to `Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `New-Item -Value` or `Export-Csv`, to `>` or `>>`, or to a .NET file write such as `[IO.File]::WriteAllText`. The checker follows variables, pipes, function parameters and the text that functions return backwards. A string given to `iex`, `powershell -Command` or `[scriptblock]::Create` is read once more as code.
 - **Allowed.** Clear escapes (`` `n `` `` `r`n `` `` `t `` `` `$ `` ` `` `) pass even in gh and git commands. Backticks stay literal in single quotes, `@'...'@`, comments and after `--%`. `` "$name`_x" ``, which ends a variable name, and line continuations pass. Text that only reaches the screen, as with `Write-Host`, passes even if the same block calls gh or git.
-- **Missed.** Commands inside `.ps1` files, PowerShell started from the Bash tool, `-EncodedCommand`, and `bash -c '...'` in single quotes. Text sent anywhere other than gh, git or a file, for example with `Invoke-RestMethod` or `curl.exe`. A command called by a name from `Set-Alias`, and text added with `Add-Member`. A `` `n… `` or `` `t… `` without a closing backtick that does not start a known code word counts as a line break or tab.
-- **Blocked without need.** `` `" `` in text that becomes a gh or git argument, because Windows PowerShell 5.1 drops the double quote. That includes a search term for `gh --search` or `git log --grep`. An argument wrapped as a whole, as in `` "`"$path`"" ``, passes because paths are often written that way. 5.1 drops those quotes too. A pattern that only PowerShell uses, as in `Select-String` or `-match`, passes. PowerShell 7 keeps the quote, but the hook cannot tell which one will run the command. `` `u{1F680} ``, which only PowerShell 7 understands. A variable that held damaged text once, even if clean text replaced it before sending. Damaged text in a search term or a condition, if the result goes to gh, git or a file. Text after a line break that happens to form a code word, as in `` `tags ``.
+- **Missed.**
+  - Commands in places the hook does not see: inside `.ps1` files, in PowerShell started from the Bash tool, in `-EncodedCommand` and in `bash -c '...'` with single quotes.
+  - Text sent anywhere other than gh, git or a file, for example with `Invoke-RestMethod` or `curl.exe`.
+  - Text it cannot follow: a command called by a name from `Set-Alias`, text added with `Add-Member`, and text that `catch` receives from `throw`.
+  - A `` `n… `` or `` `t… `` without a closing backtick that does not start a known code word. It counts as a line break or tab.
+- **Blocked without need.**
+  - `` `" `` in text that becomes a gh or git argument, because Windows PowerShell 5.1 drops the double quote. PowerShell 7 keeps it, but the hook cannot tell which one will run the command. A search term for `gh --search` or `git log --grep` is blocked, too.
+  - Two forms of it pass. An argument wrapped as a whole, as in `` "`"$path`"" ``, passes because paths are often written that way, although 5.1 drops those quotes too. So does a pattern that only PowerShell uses, as in `Select-String` or `-match`.
+  - `` `u{1F680} ``, which only PowerShell 7 understands.
+  - A variable that held damaged text once, even if clean text replaced it before sending.
+  - Damaged text in a search term or a condition, if the result goes to gh, git or a file.
+  - Text after a line break that happens to form a code word, as in `` `tags ``.
 - **Bounds.** A command longer than 400,000 characters, nested too deeply or not read within 3 seconds is blocked if it has a backtick and a gh, git or file write. So is a string that never closes. The [head of the checker](scripts/ps_publish_guard.py) lists every known gap (in Korean).
 
 ### When a command is blocked
@@ -191,16 +208,16 @@ echo plain
 
 | Command | Host | v0.3.0 | v0.4.0 |
 |---|---|---:|---:|
-| No backtick | Claude Code | 100.5 | 31.7 |
-| | Codex | 65.4 | 65.7 |
-| | Antigravity | 67.7 | 68.5 |
-| Blocked | Claude Code | 142.9 | 146.8 |
-| | Codex | 117.9 | 113.1 |
-| | Antigravity | 119.0 | 113.3 |
+| No backtick | Claude Code | 131.4 | 40.5 |
+| | Codex | 86.9 | 85.0 |
+| | Antigravity | 86.2 | 85.9 |
+| Blocked | Claude Code | 184.3 | 191.3 |
+| | Codex | 149.9 | 146.7 |
+| | Antigravity | 165.9 | 170.6 |
 
-Medians of 15 runs after one warmup, in milliseconds. On GitHub's `windows-latest` the older and the newer version took turns within one job. Each run starts the installed hook command in a temporary home and checks its reply. [CI run with these numbers](https://github.com/Technoetic/backtick-check-hook/actions/runs/51233992074)
+Medians of 15 runs after one warmup, in milliseconds. On GitHub's `windows-latest` the older and the newer version took turns within one job. Each run starts the installed hook command in a temporary home and checks its reply. [CI run with these numbers](https://github.com/Technoetic/backtick-check-hook/actions/runs/51287228049)
 
-- Most shell calls of Claude Code have no backtick. v0.3.0 started Python for each of them to count it. v0.4.0 looks for a backtick inside the shell and stops there, so it is about as fast as v0.2.0 with the counters on (medians of 7 alternating runs in another job of that CI run: v0.2.0 28.4, v0.4.0 28.7).
+- Most shell calls of Claude Code have no backtick. v0.3.0 started Python for each of them to count it. v0.4.0 looks for a backtick inside the shell and stops there, so it is about as fast as v0.2.0 with the counters on (medians of 7 alternating runs in another job of that CI run: v0.2.0 35.9, v0.4.0 38.0).
 - `python -I -X utf8 -B tools/benchmark.py` measures your own PC. Give `--baseline` the directory of an older version to compare two versions in turn, and `--host` to measure one host.
 
 ## Remove and troubleshoot

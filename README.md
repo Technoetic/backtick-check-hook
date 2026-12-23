@@ -125,12 +125,12 @@ v0.2.0과 v0.3.0에서 업데이트하고, 되돌리고, 제거하는 과정도 
 
 | 셸 명령 한 건의 흐름 | 응답 시간 |
 |:---:|:---:|
-| <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/flow.png"><img src="docs/art/flow.gif" alt="셸 입력이 백틱 검사를 거쳐 호스트 판정으로 이어지는 세 단계"></picture> | [![판정에 걸리는 시간. 백틱이 없는 명령: Claude Code 32 ms, Codex 66 ms, Antigravity 68 ms. 막은 명령: Claude Code 147 ms, Codex 113 ms, Antigravity 113 ms.](docs/art/timing.svg)](docs/art/timing.svg) |
+| <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/flow.png"><img src="docs/art/flow.gif" alt="셸 입력이 백틱 검사를 거쳐 호스트 판정으로 이어지는 세 단계"></picture> | [![판정에 걸리는 시간. 백틱이 없는 명령: Claude Code 41 ms, Codex 85 ms, Antigravity 86 ms. 막은 명령: Claude Code 191 ms, Codex 147 ms, Antigravity 171 ms.](docs/art/timing.svg)](docs/art/timing.svg) |
 | 시연용 예시. 이동 속도는 측정값과 무관합니다. | GitHub의 Windows 실행기에서 15회씩 잰 중앙값입니다. |
 
 </details>
 
-셸 명령은 대부분 백틱이 없습니다. Claude Code에서 그런 명령을 판정하는 데 v0.3.0은 100.5 ms, v0.4.0은 31.7 ms가 걸렸습니다. [버전별 측정표](README.ko.md#응답-시간)
+셸 명령은 대부분 백틱이 없습니다. Claude Code에서 그런 명령을 판정하는 데 v0.3.0은 131.4 ms, v0.4.0은 40.5 ms가 걸렸습니다. [버전별 측정표](README.ko.md#응답-시간)
 
 <a name="remove-troubleshoot-and-test"></a>
 
