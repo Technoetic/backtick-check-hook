@@ -133,12 +133,17 @@ class InstallerSafety:
         obsolete = self.package / "scripts/obsolete.py"
         obsolete.write_bytes(b"# obsolete\n")
         state["files"]["scripts/obsolete.py"] = hashlib.sha256(obsolete.read_bytes()).hexdigest()
+        command = f'echo older "{file.as_posix()}"'  # The installer knows its handlers by this path.
         for event, groups in state["entries"].items():
             rows = self.table(config)[event]
             for group in groups:
-                older = with_command(group, "echo older version")
+                older = with_command(group, command)
                 rows[rows.index(group)] = older
                 groups[groups.index(group)] = copy.deepcopy(older)
+        # The other version also used an event that this one leaves alone.
+        extra = with_command(next(iter(state["entries"].values())), command)
+        state["entries"]["ObsoleteEvent"] = extra
+        self.table(config)["ObsoleteEvent"] = copy.deepcopy(extra)
         (self.package / "state.json").write_bytes(standard(state))
         self.write(standard(config))
 

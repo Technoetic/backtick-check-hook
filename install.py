@@ -31,7 +31,7 @@ PAYLOADS = {
     else ("scripts/antigravity_backtick_guard.py", "scripts/bash_quote_guard.py"),
 }
 MARKER = "state.json"
-NOTICE = "scripts/session_notice.txt"
+NOTICE = "session_notice.txt"  # Written by the installer, like the receipt. scripts/ holds only copies.
 TEMP_PREFIX = "." + NAME + "-"
 MIN_PYTHON = (3, 11)
 PYTHON_REQUIREMENT = "Python 3.11 or newer is required for these hooks."
@@ -403,6 +403,13 @@ def remove_ours(table, dest):
     return removed
 
 
+def drop_emptied(table, events, kept):
+    """Remove event lists that hold nothing any more, unless they were there before the first installation."""
+    for event in events:
+        if table.get(event) == [] and event not in kept:
+            del table[event]
+
+
 def compare(removed, owned):
     """Count registrations that were edited (or duplicated) and those that are absent."""
     expected, edited = list(handlers(owned)), list(removed)
@@ -516,17 +523,16 @@ def change(host, action):
             raise InstallError(f"The named hook table {NAME} in {display_path(cfg)} belongs to another installation. "
                                "Rename or remove it, then run this again.")
         if old:
-            had_config, had_table, empty_before = old["config_before"], old["table_before"], old["events_before"]
+            had_config, had_table, events_before = old["config_before"], old["table_before"], old["events_before"]
         else:
             # The installation directory is gone, and with it the record of what was here before.
-            had_config, empty_before = raw is not None, []
+            had_config, events_before = raw is not None, []
             if removed:
                 messages.append(f"The installation directory was already gone. Removed "
                                 f"{count(len(removed), 'leftover registration')} from {display_path(cfg)}.")
+        events = {event for event, _, _ in removed} | set(old["entries"] if old else ())
         if not old or action == "uninstall":
-            for event in {event for event, _, _ in removed} | set(old["entries"] if old else ()):
-                if table.get(event) == [] and event not in empty_before:
-                    del table[event]
+            drop_emptied(table, events, events_before)
             if removed and host == "antigravity" and set(table) == {"enabled"}:
                 table.clear()  # A switch for our hook alone.
             if not table and (removed or old) and not (old and had_table):
@@ -534,14 +540,15 @@ def change(host, action):
                 had_table = False
         if action == "install":
             if not old:
-                empty_before = list(table) if key in config else []
+                events_before = list(table) if key in config else []
                 table = registrations(config, host)
             new = {"format": 1, "version": package_version(), "host": host, "entries": entries,
                    "files": {name: digest(data) for name, data in files.items()}, "python": str(python),
-                   "config_before": had_config, "table_before": had_table, "events_before": empty_before}
+                   "config_before": had_config, "table_before": had_table, "events_before": events_before}
             if old and "last_probe" in old:
                 new["last_probe"] = old["last_probe"]
             add_owned(table, entries)
+            drop_emptied(table, events, events_before)  # An older version may have used an event this one does not.
             same_registration = old and old["entries"] == entries and not edited and not missing
             if new == old and same_registration:
                 return [*messages, f"Already up to date (version {new['version']})."]
@@ -653,7 +660,7 @@ def synthetic_reply(host, event, deny, cmd, cwd):
 
 def synthetic(host, entries, cwd):
     bash_probe = 'echo "sample ' + chr(96) + 'x' + chr(96) + '"'
-    ps_probe = 'if ($false) { gh release create demo --notes "sample ' + chr(96) + 'x' + chr(96) + '" }'
+    ps_probe = 'if ($false) { gh release create demo --notes "sample ' + chr(96) + 'x' + chr(96) + ' text" }'
     def runners(line):
         if host == "claude" or not ON_WINDOWS:
             return [[claude_shell() if host == "claude" else bash_executable(), "-c", line]]

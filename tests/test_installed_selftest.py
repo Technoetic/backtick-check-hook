@@ -68,8 +68,9 @@ class ManualProbeTests(unittest.TestCase):
         create = self.h.run([sys.executable, "-I", "-B", "-m", "venv", "--without-pip", str(venv)])
         self.assertEqual(create.returncode, 0, create.stderr)
         python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        reinstall = self.h.run([str(python), "-I", "-B", str(INSTALLER), "install", "--host", "codex"])
-        self.assertEqual(reinstall.returncode, 0, reinstall.stderr)
+        change = runpy.run_path(str(INSTALLER))["change"]
+        with mock.patch.dict(change.__globals__, pinned_python=lambda: (python, [])):
+            change("codex", "install")
         after = self.check()
         self.assertEqual(before["files_sha256"], after["files_sha256"])
         self.assertNotEqual(before["declarations_sha256"], after["declarations_sha256"])

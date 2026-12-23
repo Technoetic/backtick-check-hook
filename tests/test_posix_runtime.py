@@ -41,7 +41,7 @@ class PosixRuntimeTests(unittest.TestCase):
             with self.subTest(host=host):
                 home = IsolatedHome(self)
                 home.install(host)
-                report = json.loads(home.manage("doctor", host).stdout)
+                report = json.loads(home.manage("doctor", host, "--json").stdout)
                 self.assertEqual(report["synthetic"], "passed")
                 command = home.declared(host, "PreToolUse", matcher)["command"]
                 # Only the installed declaration goes to the shell. All event

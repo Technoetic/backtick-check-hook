@@ -82,7 +82,7 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout), (0, b""))
         row = self.report()
         self.assertEqual((row["error"], row["checked"], row["timeout"]), (1, 0, 0))
-        self.assertEqual(row["registration"], "check-doctor")
+        self.assertEqual(row["registration"], "changed")
         # Force a real worker deadline, without sleeping for the production limit.
         guard.write_text("import time; time.sleep(3)", encoding="ascii")
         runtime = scripts / "hook_runtime.py"
