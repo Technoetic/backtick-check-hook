@@ -21,6 +21,7 @@ import re
 import sys
 import time
 from collections import namedtuple
+from itertools import accumulate
 
 RULE_BACKTICK = "backtick"
 RULE_DOLLAR_PAREN = "dollar-paren-in-text"
@@ -38,16 +39,21 @@ FOLDS_BACKSLASHES = sys.platform == "win32"   # 접힘은 Windows 실행 경로�
 _HEREDOC_END = " \t\n;|&<>()"
 _WORD_END = " \t\n;|&()<>"
 _PARAM_OPS = "#%^,~:-=?+/"
-_COMMAND_STARTERS = ("then", "do", "else", "elif", "!", "time", "if", "while", "until", "{")
+_COMMAND_STARTERS = ("then", "do", "else", "elif", "!", "time", "-p", "if", "while", "until", "{")   # -p: time -p
 
 # 다른 셸에 넘기는 스크립트를 찾는 데 쓰는 것들
 IN_SCRIPT = "inside the script passed to "
-_SHELLS = ("bash", "sh", "dash", "zsh", "ksh")
+_SHELLS = ("bash", "sh", "ash", "dash", "zsh", "ksh")
 _PRINTERS = ("echo", "printf", "grep", "egrep", "fgrep", "rg")   # 인자를 글로만 쓴다: echo bash -c '...'
-_RUNNERS = ("sudo", "doas", "env", "timeout", "nohup", "nice", "stdbuf", "setsid", "command", "exec", "xargs", "sshpass")
+_RUNNERS = ("sudo", "doas", "env", "timeout", "nohup", "nice", "stdbuf", "setsid", "command", "exec", "xargs", "sshpass", "wsl")
+_CONTAINERS = ("docker", "docker-compose", "podman", "kubectl")   # exec·run 뒤의 셸에 표준 입력을 넘긴다
 _SSH_VALUE_OPTIONS = "BbcDEeFIiJLlmOoPpQRSWw"
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=")
 _NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
+_FUNCTION_NAME = re.compile(r"[ \t]*[^ \t\n;|&()<>]*")
+# $(cat <<'E' ... E): 값이 히어독 본문 그대로인 치환. 셋째 묶음이 본문이다
+_CAT = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"])([^'\"\n]+)\1[ \t]*\n((?:(?!\t*\2\n).*\n)*+)\t*\2\s*\)")
+_LINE = re.compile(r"\t*([^\n]*\n?)")
 _PLAIN = re.compile(r"[^\\'\"$`<>]+")
 _PLAIN_IN_DOUBLE = re.compile(r"[^\\\"$`]+")
 _ANSI_PIECE = re.compile(r"[^\\]+|\\(?:x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)?", re.DOTALL)
@@ -128,9 +134,10 @@ class _Scanner:
         self.gave_up = False
         self.found: list = []     # 위반: (규칙, 위치, 자리 설명)
         self.active: list = []    # Bash가 실행하는 모든 명령 치환: (종류, 위치). 허용되는 것도 포함
-        self.pending: list = []   # 본문을 기다리는 히어독: (구분자, 탭 제거, 따옴표 여부)
+        self.pending: list = []   # 본문을 기다리는 히어독: [구분자, 탭 제거, 따옴표 여부]. 셸이 읽을 본문이면 뒤에 그 이름이 붙는다
         self.not_arith: set = set()   # "$((" 나 "((" 로 시작하지만 산술이 아니라고 이미 판정한 자리
         self.level = 0            # 다른 셸에 넘긴 스크립트를 따라 들어온 겹 수
+        self.stdin = None         # 이 글을 읽는 셸이 물려받은 표준 입력. 목록이면, 그것을 스크립트로 읽는 셸의 이름을 적는다
         self.ends: dict = {}      # 확장(달러, 백틱, 프로세스 치환)의 시작 -> 끝. 낱말의 값을 계산할 때 건너뛴다
         self.memo: dict = {}      # 따로 떼어 읽은 글 -> 그 글을 읽은 결과. 안쪽 읽기들이 함께 쓴다
         # 끝맺지 않은 히어독 뒤의 글은 자리마다 한 번만 읽는다. tails: 이미 읽은 자리.
@@ -229,7 +236,9 @@ class _Scanner:
             elif c == "`":
                 self._backtick(where)
             elif c == "$":
+                a = self.i
                 self._dollar(subs, in_dq=True)
+                self.ends[a] = self.i
                 if self.todo is not None:
                     self.passed.append(self.i)
             else:
@@ -243,11 +252,17 @@ class _Scanner:
         if b > a:
             self._text_string(self.s[a:b], a, where)
 
-    def _text_string(self, text: str, base: int, where: str, cuts=()) -> None:
+    def _text_string(self, text: str, base: int, where: str, cuts=(), shell=()) -> None:
         """글 하나를 확장되는 글로 따로 읽어 결과를 합친다. 위치는 base를 더해 적는다.
-        cuts는 이 글에서 두 글자(역슬래시-줄바꿈)가 빠진 자리들이다: 원문 위치로 되돌리는 데 쓴다."""
+        cuts는 이 글에서 두 글자(역슬래시-줄바꿈)가 빠진 자리들이다: 원문 위치로 되돌리는 데 쓴다.
+        shell이 있으면 확장된 값을 그 셸이 스크립트로 읽는다."""
+        def back(index):
+            return base + index + 2 * bisect.bisect_right(cuts, index)
         if text:
-            self._read_text(text, where, lambda index: base + index + 2 * bisect.bisect_right(cuts, index))
+            sub = self._read_text(text, where, back)
+            if shell:
+                value, at, origin = sub._value([(0, sub.n)], heredoc=True)
+                self._script((value, at, [back(index) for index in origin]), shell[0])
 
     def _read_text(self, text: str, where: str, back, tail: bool = False):
         """text를 새 읽기로 읽고 결과를 합친다. back은 text의 위치를 이 글의 위치로 바꾼다. 읽은 읽기를 돌려준다.
@@ -524,7 +539,7 @@ class _Scanner:
         """기다리던 히어독 본문을 i부터 차례로 읽고, 다시 셸 코드가 시작되는 자리로 옮긴다."""
         s, n = self.s, self.n
         waiting, self.pending = self.pending, []
-        for delim, strip_tabs, quoted in waiting:
+        for delim, strip_tabs, quoted, *shell in waiting:
             body_start = pos = self.i
             body_end = resume = n
             while pos < n:
@@ -558,7 +573,13 @@ class _Scanner:
             if not quoted:
                 # Bash는 본문을 읽으면서 역슬래시-줄바꿈을 먼저 뺀다. 그 글을 확장한다.
                 body, cuts = _drop_continuations(s[body_start:body_end])
-                self._text_string(body, body_start, "unquoted here-document", cuts)
+                self._text_string(body, body_start, "unquoted here-document", cuts, shell)
+            elif shell:
+                lines = [(body_start, body_end)]
+                if strip_tabs:             # <<-: 줄마다 앞의 탭을 뺀 글을 읽는다
+                    lines = [line.span(1) for line in _LINE.finditer(s, body_start, body_end)]
+                at = [0, *accumulate(b - a for a, b in lines)]
+                self._script(("".join(s[a:b] for a, b in lines), at, [a for a, _b in lines]), shell[0])
             self.i = resume
 
     # ---- 셸 코드 ----------------------------------------------------------
@@ -574,7 +595,8 @@ class _Scanner:
         cmd = True           # 다음 낱말이 명령 자리인가(예약어 case·esac·[[ 판정)
         words: list = []     # 지금 명령의 낱말들: (시작, 끝). 리다이렉션 대상은 넣지 않는다
         start = -1           # 읽고 있는 낱말의 시작. 낱말 밖이면 -1
-        target = False       # 다음 낱말이 리다이렉션 대상인가
+        target = False       # 다음 낱말이 리다이렉션 대상인가. "<<<"이면 그 낱말이 표준 입력의 글이다
+        stdin = self.stdin   # 지금 명령의 표준 입력: 히어독(pending의 항목), <<< 글의 (시작, 끝), 물려받은 것, 모르면 None
         while self.i < n:
             c = s[self.i]
             if start < 0:
@@ -584,12 +606,18 @@ class _Scanner:
                 if c in "<>" and s[start:self.i].isdigit():
                     pass                 # 2>파일: 숫자는 파일 번호다
                 elif target:
+                    if target == "<<<":
+                        stdin = (start, self.i)
                     target = False
                 else:
                     words.append((start, self.i))
                 start = -1
             if words and (c in "\n;)" or c in "|&" and not self._in_redirection()):
-                self._command(words)
+                self._command(words, stdin)
+                if c != "|" or "||" in s[self.i - 1:self.i + 2]:
+                    stdin = self.stdin
+                elif s[words[0][0]:words[-1][1]] != "cat":
+                    stdin = None         # 앞 명령의 출력을 받는다. cat <<'E' | bash는 히어독을 그대로 받는다
                 words = []
             if c == "\\":
                 if self.i + 1 < n and s[self.i + 1] == "\n":
@@ -661,8 +689,9 @@ class _Scanner:
                         start, target = a - 1, False
                     ws = cmd = False
                 elif ws:
-                    self._code("paren")          # 하위 셸
-                    ws, cmd = True, False
+                    self._code("paren")          # 하위 셸, "이름 ()", case 무늬의 ( ): 뒤는 새 명령이다
+                    ws = cmd = True
+                    words = []
                 else:
                     empty = s.startswith(")", a + 1)
                     self._code("paren")          # 이름=( ) 배열, 함수 정의의 ( ): 낱말에 붙은 괄호
@@ -678,14 +707,14 @@ class _Scanner:
                 ws, cmd = True, case_depth > 0   # case 무늬를 닫는 괄호 뒤는 명령 자리다
                 continue
             if c == "}" and ws and mode == "brace":
-                self._command(words)
+                self._command(words, stdin)
                 self.i += 1
                 self._leave()
                 return
             if c == "<" and s.startswith("<<", self.i):
                 if s.startswith("<<<", self.i):
                     self.i += 3
-                    ws = target = True
+                    ws, target = True, "<<<"
                     continue
                 j = self.i + 2
                 strip_tabs = j < n and s[j] == "-"
@@ -695,7 +724,9 @@ class _Scanner:
                     j += 2 if s[j] == "\\" else 1
                 delim, quoted, j_end = self._heredoc_word(j)
                 if delim or quoted:
-                    self.pending.append((delim, strip_tabs, quoted))
+                    self.pending.append([delim, strip_tabs, quoted])
+                    if not s[self.i - 1:self.i].isdigit():      # 3<<E는 표준 입력이 아니다
+                        stdin = self.pending[-1]
                     self.i = j_end
                 else:
                     self.i += 2
@@ -708,6 +739,7 @@ class _Scanner:
             if c in "<>":
                 self.i += 1
                 ws = target = True
+                stdin = None if c == "<" else stdin
                 continue
             if ws:
                 j = self.i
@@ -717,6 +749,10 @@ class _Scanner:
                 if cmd and word in _COMMAND_STARTERS:
                     self.i = j
                     ws = False               # 이 낱말들 뒤는 여전히 명령 자리다
+                    continue
+                if cmd and word == "function":
+                    self.i = _FUNCTION_NAME.match(s, j).end()
+                    ws, start = False, -1    # 이름까지 지나면 새 명령이다
                     continue
                 if cmd and word == "case":
                     await_in += 1
@@ -755,9 +791,11 @@ class _Scanner:
                 cmd = False
             self.i += 1
             ws = False
-        if start >= 0 and not target:
+        if start >= 0 and target == "<<<":
+            stdin = (start, n)
+        elif start >= 0 and not target:
             words.append((start, n))
-        self._command(words)
+        self._command(words, stdin)
         self._leave()
 
     def _in_redirection(self) -> bool:
@@ -765,15 +803,16 @@ class _Scanner:
         return self.s[self.i - 1:self.i] in ("<", ">") or self.s.startswith("&>", self.i)
 
     # ---- 다른 셸에 넘기는 스크립트 ----------------------------------------
-    def _command(self, words) -> None:
-        """단순 명령 하나의 낱말들에서 bash -c, eval, ssh를 찾아, 넘기는 스크립트를 그 셸이 읽는 대로 한 번 더 읽는다."""
+    def _command(self, words, stdin) -> None:
+        """단순 명령 하나의 낱말들에서 bash -c, eval, ssh를 찾아, 넘기는 스크립트를 그 셸이 읽는 대로 한 번 더 읽는다.
+        그 셸이 스크립트를 표준 입력에서 읽으면 stdin을 읽는다."""
         if not words or self.level >= MAX_NESTED:
             return
         raw = self.s[words[0][0]:words[-1][1]]
-        if ("`" not in raw and "$'" not in raw) or ("sh" not in raw and "eval" not in raw):
+        if (stdin is None and "`" not in raw and "$'" not in raw) or ("sh" not in raw and "eval" not in raw):
             return
         self._check_clock()
-        texts = [self._value([word])[0] for word in words]
+        texts = [self._value([word])[0].removeprefix("--entrypoint=") for word in words]
         names = [re.split(r"[/\\]", text)[-1].removesuffix(".exe") for text in texts]
         k, n = 0, len(words)
         while k < n and (texts[k] in _COMMAND_STARTERS or _ASSIGNMENT.match(texts[k])):
@@ -784,24 +823,47 @@ class _Scanner:
         while first < n - 1 and texts[first] in ("command", "builtin"):
             first += 1
         if texts[first] == "eval":
-            self._script(words[first + 1:], "eval")
+            self._script(self._value(words[first + 1:]), "eval", stdin)
             return
+        entrypoint = "--entrypoint" in raw                     # docker run --entrypoint sh 이미지 -c '...'
         for k in range(k, n):
             if names[k] in _SHELLS and "=" not in texts[k]:
-                j = _script_word(texts, k + 1)
-                if j < n:
-                    self._script(words[j:j + 1], names[k] + " -c")
+                self._check_clock()
+                j = k + 1
+                if entrypoint:
+                    j = next((i for i in range(j, n) if re.fullmatch("-[a-z]*c", texts[i])), n)
+                j = _script_word(texts, j)
+                if 0 <= j < n:
+                    self._script(self._value(words[j:j + 1]), names[k] + " -c", stdin)
+                    return
+                if j < 0 and _reads_stdin(texts, names, first, k):
+                    self._stdin_script(stdin, names[k])
                     return
             elif names[k] == "ssh" and (k == first or names[first] in _RUNNERS):
-                j = _skip_ssh_options(texts, k + 1)            # ssh [옵션] 호스트 [옵션] 명령
-                self._script(words[_skip_ssh_options(texts, j + 1):], "ssh")
+                host = _skip_ssh_options(texts, k + 1)         # ssh [옵션] 호스트 [옵션] 명령
+                j = _skip_ssh_options(texts, host + 1)
+                if j < n:
+                    self._script(self._value(words[j:]), "ssh", stdin)
+                elif host < n:                                 # 명령이 없으면 원격 셸이 표준 입력을 읽는다
+                    self._stdin_script(stdin, "ssh")
                 return
 
-    def _script(self, spans, name: str) -> None:
-        text, at, origin = self._value(spans)
+    def _stdin_script(self, stdin, name: str) -> None:
+        """name이 표준 입력을 스크립트로 읽는다. <<< 글은 바로 읽고, 히어독과 물려받은 입력에는 이름만 적어 둔다."""
+        if isinstance(stdin, tuple):
+            self._script(self._value([stdin]), name)
+        elif stdin is not None:
+            stdin.append(name)
+
+    def _script(self, value, name: str, stdin=None) -> None:
+        """value(_value의 결과)를 name이 읽는 스크립트로 읽는다. stdin은 그 셸의 표준 입력이다."""
+        text, at, origin = value
         sub = _Scanner(text, self.pid_paren_nests, self.deadline, self.depth)
         sub.level = self.level + 1
+        sub.stdin = []
         sub.run()
+        if sub.stdin:
+            self._stdin_script(stdin, sub.stdin[0])
 
         def back(index):
             k = bisect.bisect_right(at, index) - 1
@@ -810,8 +872,9 @@ class _Scanner:
                        for rule, index, where in sub.found if rule == RULE_BACKTICK]
         self.active += [(kind, back(index)) for kind, index in sub.active]
 
-    def _value(self, spans):
+    def _value(self, spans, heredoc: bool = False):
         """낱말들을 바깥 셸이 넘기는 값으로 바꿔 빈칸으로 잇는다. 확장되는 자리는 뜻 없는 글자 "."로 둔다.
+        heredoc이면 낱말이 아니라 따옴표 없는 히어독의 본문이다: 큰따옴표가 글자라는 것만 큰따옴표 안과 다르다.
         (값, 조각이 값에서 시작하는 자리들, 그 조각의 원문 자리들)을 돌려준다."""
         s = self.s
         out: list = []
@@ -829,20 +892,20 @@ class _Scanner:
         for number, (i, end) in enumerate(spans):
             if number:
                 put(" ", i)
-            double = False
+            double = heredoc
             while i < end:
                 c = s[i]
                 if c == "\\":
                     nxt = s[i + 1:i + 2]
                     if nxt == "\n":
                         i += 2
-                    elif nxt and (not double or nxt in '$`"\\'):
+                    elif nxt and (not double or nxt in "$`\\" or nxt == '"' and not heredoc):
                         put(nxt, i + 1)
                         i += 2
                     else:
                         put(c, i)
                         i += 1
-                elif c == '"':
+                elif c == '"' and not heredoc:
                     double = not double
                     i += 1
                 elif c == "'" and not double:
@@ -864,7 +927,8 @@ class _Scanner:
                         put("." if name else c, i)
                         i = name.end() if name else j
                     else:
-                        put(".", i)
+                        cat = double and _CAT.fullmatch(s, i, j)
+                        put(*(cat[3], cat.start(3)) if cat else (".", i))
                         i = j
                 else:
                     plain = (_PLAIN_IN_DOUBLE if double else _PLAIN).match(s, i, end)
@@ -895,9 +959,22 @@ def _ansi_text(piece: str) -> str:
     return _ANSI_ESCAPES.get(kind, piece)
 
 
+def _reads_stdin(texts, names, first: int, k: int) -> bool:
+    """k번째 낱말의 셸이 이 명령의 표준 입력을 읽는 자리에 있는가: bash, sudo -u app bash, docker exec -i app bash.
+    인자로 적힌 이름(tee /etc/bash, gh --label bash)은 셸이 아니다."""
+    for i in range(first, k):
+        if names[i] in _CONTAINERS:
+            return "exec" in texts[i:k] or "run" in texts[i:k]
+        if not (names[i] in _RUNNERS and names[i] != "xargs" or texts[i][:1] == "-" or texts[i][:1].isdigit()
+                or _ASSIGNMENT.match(texts[i]) or i > first and texts[i - 1][:1] == "-"):
+            return False
+    return True
+
+
 def _script_word(texts, k: int) -> int:
-    """셸 이름 다음(k)부터 옵션을 읽어 -c가 실행할 스크립트 낱말의 번호를 돌려준다. -c가 없으면 낱말 수를 돌려준다."""
-    runs_text = False
+    """셸 이름 다음(k)부터 옵션을 읽어 -c가 실행할 스크립트 낱말의 번호를 돌려준다. -c가 없으면 낱말 수를 돌려주고,
+    그 가운데 표준 입력에서 스크립트를 읽는 꼴(-s이거나 파일 이름이 없다)이면 -1을 돌려준다."""
+    runs_text = from_stdin = False
     while k < len(texts) and texts[k][:1] in ("-", "+"):
         text = texts[k]
         k += 1
@@ -906,9 +983,14 @@ def _script_word(texts, k: int) -> int:
         if text.startswith("--"):
             k += text in ("--rcfile", "--init-file")
         else:
+            if text[0] == "-" and "n" in text:         # 문법만 본다
+                return len(texts)
             runs_text = runs_text or text[0] == "-" and "c" in text
+            from_stdin = from_stdin or text[0] == "-" and "s" in text
             k += text.count("o") + text.count("O")     # -o pipefail, -euo pipefail: 이름을 하나씩 더 받는다
-    return k if runs_text else len(texts)
+    if runs_text:
+        return k
+    return -1 if from_stdin or k >= len(texts) else len(texts)
 
 
 def _skip_ssh_options(texts, k: int) -> int:
@@ -997,9 +1079,14 @@ def format_message(violations: list) -> str:
     if folded:
         lines.append("The Windows launcher may fold backslashes in short commands. "
                      "Here the text as you typed it is clean; the positions refer to the folded form.")
-    if nested:
-        lines.append("The outer quotes only deliver the script. The shell that receives it runs the backticks.")
-    if folded or nested:      # 여기서는 역슬래시나 작은따옴표를 더해도 다음 셸이 다시 읽는다
+    if nested:                # 겉의 따옴표를 바꾸거나 스크립트째 히어독으로 옮겨도 받는 셸이 백틱을 실행한다
+        lines += [
+            "The outer quotes only deliver the script. The shell that receives it runs the backticks.",
+            "Inside that script put literal backticks in single quotes or one backslash before each. "
+            "Or write only the text to a file with a file-writing tool and let the script read that file.",
+            "The same script passed to bash or ssh through <<'EOF' still runs its backticks.",
+        ]
+    elif folded:              # 여기서는 역슬래시나 작은따옴표를 더해도 다음 셸이 다시 읽는다
         lines.append("Write the literal text to a file with a file-writing tool and pass that file, "
                      "or pass the text through a here-document with a quoted delimiter (<<'EOF').")
     else:
@@ -1012,11 +1099,13 @@ def format_message(violations: list) -> str:
     if any(v.rule == RULE_DOLLAR_PAREN for v in violations):
         lines.append("In strict mode separate substitutions from literal text, for example by assigning the output first.")
     lines.append("[한국어] 실행 전에 막았습니다. " + (
-        "bash -c·eval·ssh로 넘긴 스크립트 안의 백틱은 그것을 받은 셸이 명령으로 실행합니다." if nested else
+        "bash·eval·ssh에 넘긴 스크립트 안의 백틱은 그것을 받은 셸이 명령으로 실행합니다." if nested else
         "실행 과정에서 역슬래시가 줄어들면 Bash가 이 위치의 백틱을 명령으로 실행합니다." if folded else
         "Bash가 이 위치의 글을 명령으로 치환할 수 있습니다."))
-    lines.append("글·코드는 파일 쓰기 도구로 파일에 쓰고 그 파일을 넘기거나, 따옴표 붙인 히어독(<<'EOF')으로 넘기세요."
-                 if folded or nested else
+    lines.append("그 스크립트 안에서 백틱을 작은따옴표에 넣거나 앞에 역슬래시를 하나 붙이고, 명령 치환이 필요하면 $( )를 쓰세요. "
+                 "글만 파일 쓰기 도구로 파일에 써서 보내고 스크립트에서 그 파일을 읽어도 됩니다. "
+                 "같은 스크립트를 <<'EOF'로 bash나 ssh에 넘겨도 백틱은 실행됩니다." if nested else
+                 "글·코드는 파일 쓰기 도구로 파일에 쓰고 그 파일을 넘기거나, 따옴표 붙인 히어독(<<'EOF')으로 넘기세요." if folded else
                  "글·코드는 파일 쓰기 도구로 파일에 직접 쓰세요. 짧은 글은 작은따옴표나 따옴표 붙인 히어독(<<'EOF')에 넣으세요.")
     return "\n".join(lines) + "\n"
 
@@ -1359,9 +1448,10 @@ def format_self_test(problems: list) -> str:
         return "\n".join([
             "[bash-quote-guard] NOTICE: the check of the Bash backtick guard did not finish in time. [backtick-check-hook]",
             *("- " + text for text in slow),
-            "The computer may be slow right now, and the hook may still work. To check it, run: install.py doctor --host claude",
+            "The computer may be slow right now, and the hook may still work. To check it, run install.py doctor --host claude",
+            "in the folder where you unpacked the package.",
             "[한국어] Bash 백틱 검사 훅의 점검이 제시간에 끝나지 않았습니다. PC가 느려서일 수 있고, 훅은 동작하고 있을 수 있습니다.",
-            "  install.py doctor --host claude 로 다시 확인하고, 이 내용을 사용자에게 알리세요."]) + "\n"
+            "  패키지를 푼 폴더에서 install.py doctor --host claude 로 다시 확인하고, 이 내용을 사용자에게 알리세요."]) + "\n"
     notes_only = all(problem.startswith("note: ") for problem in problems)
     if notes_only:
         lines = ["[bash-quote-guard] NOTICE: the Bash backtick guard works in this session, but its setup has a problem."]
@@ -1372,7 +1462,7 @@ def format_self_test(problems: list) -> str:
     if not notes_only:
         lines += ["Until this is fixed, do not put text that contains backticks inside double quotes or unquoted",
                   "here-documents: write it to a file with a file-writing tool."]
-    lines.append("See 'Install and check' and 'Probe your host' in README.md.")
+    lines.append("See 'Install and update' and 'Probe your host' in README.en.md.")
     if notes_only:
         lines.append("[한국어] Bash 백틱 검사 훅은 동작하지만 설정에 위 문제가 있습니다. 이 내용을 사용자에게 알리세요.")
     else:

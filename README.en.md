@@ -51,7 +51,7 @@ printf '%s' 'echo `date`' | bash
 
 - **Blocked.** Every backtick that Bash would run: outside quotes, inside double quotes and in a here-document whose delimiter is not quoted. A script passed to `bash -c`, `sh -c`, `eval` or `ssh`, and text given to `bash`, `sh`, `ssh` or `docker exec` with a here-document or `<<<`, is read again the way the receiving shell reads it, up to three levels.
 - **Allowed.** Backticks stay literal in single quotes, `$'...'`, comments and here-documents with a quoted delimiter, and after exactly one backslash. Text for another shell, as above, is the exception. Write an intended command substitution as `$(...)`. That form is never blocked.
-- **Missed.** Text piped into `bash`, commands inside script files, and text stored in a variable and run later. The same goes for other commands that run text in a shell, such as `su -c`, `trap`, `$SHELL -c`, `watch`, `parallel` or `git submodule foreach`. The hook does not stop `$variable` or `$(...)` from quietly changing text either. Only running the checker yourself with `--strict` finds `$(...)` mixed into text.
+- **Missed.** Text piped into `bash` (only `cat <<'EOF' | bash` is read), commands inside script files, and text stored in a variable and run later. The same goes for other commands that run text in a shell, such as `su -c`, `trap`, `$SHELL -c`, `watch`, `parallel` or `git submodule foreach`. The hook does not stop `$variable` or `$(...)` from quietly changing text either. Only running the checker yourself with `--strict` finds `$(...)` mixed into text.
 - **Blocked without need.** Claude Code on Windows can halve consecutive backslashes in short commands. The checker reads both the original and the halved form, so a command that looks safe can be blocked. When `$( )` closes before the body of a here-document inside it, as in `$(cat <<'EOF')`, every backtick after it counts as executed.
 - **Bounds.** Beyond 150 levels of nesting or 3 seconds of reading, the decision uses what was found so far.
 
@@ -85,7 +85,7 @@ Invoke-RestMethod $url -Method Post -Body "run `npm test` first"
 
 ### When a command is blocked
 
-Write the text to a file **with a file-writing tool** and pass the path: `--body-file` or `--notes-file` for `gh`, `-F` for `git commit`, `-F body=@file` for `gh api`. Short text can go in single quotes. A script for `ssh` or `bash -c` stays blocked even in single quotes. Inside the script, use `$(...)` for a command substitution and put literal backticks in single quotes. Creating the file with `Set-Content` or `@"..."@` damages the text in the same way and is blocked for the same reason.
+Write the text to a file **with a file-writing tool** and pass the path: `--body-file` or `--notes-file` for `gh`, `-F` for `git commit`, `-F body=@file` for `gh api`. Short text can go in single quotes. A script for `ssh` or `bash -c` stays blocked even in single quotes or through `<<'EOF'`. Inside the script, use `$(...)` for a command substitution and put literal backticks in single quotes. Creating the file with `Set-Content` or `@"..."@` damages the text in the same way and is blocked for the same reason.
 
 ## Install and update
 

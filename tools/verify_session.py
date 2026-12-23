@@ -68,9 +68,7 @@ def status(path, host, session):
         print(f"{index + 1} {label} expected={expected} observed={','.join(observed) or '-'}")
         passed &= label == "PASS"
     if passed:
-        python = "python" if os.name == "nt" else "python3"
-        print(f"All three lines passed. To record it: {python} install.py record-probe --host {host} "
-              "--host-version VERSION")
+        print(f"All three lines passed. To record it: {install.install_command(host, 'record-probe')} --host-version VERSION")
         print("세 줄을 모두 확인했습니다. 기록하려면 VERSION에 호스트의 버전을 넣어 위 명령을 실행하세요.")
     return 0 if passed else 1
 

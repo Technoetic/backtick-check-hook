@@ -17,7 +17,7 @@
 <!-- examples:table -->
 | 셸 | 막는 예 | 통과하는 예 | 검사하지 않는 예 |
 |---|---|---|---|
-| **Bash** | `` echo "run `npm test` first" ``<br>`` now=`date` ``<br>`` ssh host 'echo `date`' `` | `` echo 'run `npm test` first' ``<br>`` echo "run \`npm test\` first" ``<br>`` now=$(date) `` | `` bash release.sh ``처럼 파일 안에 든 명령<br>파이프로 `bash`에 넘긴 글<br>`$변수`나 `$( )`가 바꾼 글 |
+| **Bash** | `` echo "run `npm test` first" ``<br>`` now=`date` ``<br>`` ssh host 'echo `date`' `` | `` echo 'run `npm test` first' ``<br>`` echo "run \`npm test\` first" ``<br>`` now=$(date) `` | `` bash release.sh ``처럼 파일 안에 든 명령<br>파이프로 `bash`에 넘긴 `printf`의 출력<br>`$변수`나 `$( )`가 바꾼 글 |
 | **PowerShell** | `` gh pr create --title t --body "run `npm test` first" ``<br>`` Set-Content note.md "the `build` folder" `` | `` gh pr create --title t --body "one`n`n- two" ``<br>`` gh pr create --title t --body 'run `npm test` first' ``<br>`` Write-Host "the `build` folder" `` | `` .\release.ps1 ``처럼 파일 안에 든 명령<br>`` Invoke-RestMethod $url -Method Post -Body "run `npm test` first" `` |
 
 - **Bash:** 백틱이 명령을 실행하는 자리면 모두 막습니다. 일부러 쓴 명령 치환은 `` `date` `` 대신 `$(date)`로 쓰세요.

@@ -265,6 +265,14 @@ class PolicyTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - started, timing_limit(1.0))
         self.assertEqual([v.rule for v in found], [A])
 
+    def test_many_shell_names_in_one_command_stay_fast(self):
+        """셸 이름이 수만 번 나와도 이름마다 명령 전체를 다시 훑지 않는다."""
+        command = "docker exec app " + "bash " * 80000 + "`date`"
+        started = time.perf_counter()
+        found = g.find_violations(command)
+        self.assertLess(time.perf_counter() - started, timing_limit(1.0))
+        self.assertEqual([v.rule for v in found], [A])
+
     def test_unfinished_here_documents_stay_fast(self):
         """끝맺지 않은 히어독이 이어지거나 겹쳐도 그 뒤의 글을 읽는 양이 두 배씩 늘지 않는다."""
         for name, unit, times in (("in a row", 'echo "$(cat <<E)" ', 1500), ("one inside another", "$(cat <<E\n`x` $(cat <<F) ", 40)):
@@ -277,10 +285,11 @@ class PolicyTests(unittest.TestCase):
 
     def test_the_time_budget_is_an_upper_bound(self):
         """읽을 양이 글 길이의 제곱으로 느는 글도 예산에서 멈추고, 그때까지 찾은 것으로 막는다."""
-        for unit in ("$( $(cat <<E) `x` ) ", "bash -c '$( $(cat <<E) `x` )'; "):
-            with self.subTest(unit=unit), mock.patch.object(g, "TIME_BUDGET", 0.3):
+        for text in ("$( $(cat <<E) `x` ) " * 4000, "bash -c '$( $(cat <<E) `x` )'; " * 4000,
+                     "bash <<'F'\n$( $(cat <<E) `x` )\nF\n" * 4000, "`x`; x --entrypoint " + "sh " * 20000 + "`x`"):
+            with self.subTest(text=text[:40]), mock.patch.object(g, "TIME_BUDGET", 0.3):
                 started = time.perf_counter()
-                found = g.find_violations(unit * 4000)
+                found = g.find_violations(text)
                 self.assertLess(time.perf_counter() - started, 0.3 + timing_limit(0.5))
                 self.assertTrue(found)
 
@@ -325,11 +334,23 @@ class PolicyTests(unittest.TestCase):
     def test_nested_script_message_says_where_and_what_to_do(self):
         for command, place in (("bash -c 'echo \"a `date` b\"'", "bash -c"), ("eval 'echo `date`'", "eval"),
                                ("ssh host 'echo `date`'", "ssh"),
-                               ("ssh host 'sh -c \"echo \\`date\\`\"'", "sh -c")):
+                               ("ssh host 'sh -c \"echo \\`date\\`\"'", "sh -c"),
+                               ("ssh host <<'EOF'\necho `date`\nEOF", "ssh"), ("ssh host 'bash -s' <<< 'echo `date`'", "bash")):
             with self.subTest(command=command):
                 text = g.format_message(g.find_violations(command))
                 self.assertIn("(inside the script passed to %s)" % place, text)
-                self.assert_recommends_only_a_file_or_a_quoted_here_document(text)
+                # 스크립트째 히어독으로 옮기라고 권하지 않는다: 받는 셸이 그대로 실행한다
+                for advice in ("single quotes", "one backslash", "file-writing tool", "through <<'EOF' still runs its backticks",
+                               "작은따옴표", "역슬래시", "$( )", "파일 쓰기 도구", "<<'EOF'로 bash나 ssh에 넘겨도 백틱은 실행됩니다"):
+                    self.assertIn(advice, text)
+                for advice in ("a here-document with a quoted delimiter", "따옴표 붙인 히어독"):
+                    self.assertNotIn(advice, text)
+
+    def test_self_test_warning_points_to_headings_that_exist(self):
+        see = next(line for line in g.format_self_test(["x"]).splitlines() if line.startswith("See "))
+        with open(os.path.join(os.path.dirname(SCRIPTS_DIR), see.split()[-1].rstrip(".")), encoding="utf-8") as f:
+            headings = {line[3:].strip() for line in f if line.startswith("## ")}
+        self.assertLessEqual(set(re.findall("'([^']+)'", see)), headings)
 
     def test_cases_blocked_out_of_caution(self):
         """판정이 실행 환경에 달린 자리는 막는다: 연관 배열인지 알 수 없는 첨자, 본문 없이 닫힌 히어독, "$$(" 안의 따옴표."""
@@ -351,22 +372,59 @@ class NestedScriptTests(unittest.TestCase):
                         "bash -c $'it\\'s\\n' 'x'; sh -c $'a\\tb \\'c\\' `date`'",  # 이스케이프가 앞에 있다
                         "ssh -p 22 host echo 'one' \"two\" 'x `date`'",      # 낱말을 이어 붙인다
                         "bash -c \"echo \\\"$w\\\" \"'`date`'",            # 조각을 이어 붙인다
-                        "cat <<E\n$(x \\\n bash -c 'y `date`')\nE"):        # 줄 잇기가 빠진 히어독 본문
+                        "cat <<E\n$(x \\\n bash -c 'y `date`')\nE",          # 줄 잇기가 빠진 히어독 본문
+                        "ssh h 'bash -s' <<'E'\none\n two `date`\nE",        # 셸이 읽는 히어독
+                        "bash <<-'E'\n\tone\n\t\ttwo `date`\n\tE",          # 줄마다 앞의 탭이 빠진다
+                        "x | bash -s <<< 'one\n'\"two \"'`date`'",          # <<<의 조각을 이어 붙인다
+                        "bash -c \"set -e; $(cat <<'E'\none `date`\nE\n)\""):  # 값이 히어독 본문인 치환
             with self.subTest(command=command):
                 self.assertEqual([v.index for v in g.find_violations(command)], [command.index("`date`")])
+
+    def test_position_in_an_unquoted_here_document(self):
+        """받는 셸이 실행하는 것은 역슬래시를 붙인 백틱이다. 앞의 줄 잇기는 본문에서 빠진다."""
+        command = "ssh h <<E\na \\\n b $x \\`date\\`\nE"
+        self.assertEqual([v.index for v in g.find_violations(command)], [command.index("`date")])
 
     def test_option_shapes(self):
         script = " 'echo `date`'"
         for words in ("bash -lc", "bash.exe -c", "'C:/Program Files/Git/bin/bash.exe' -lc", "wsl -d box bash -c",
                       "bash -O extglob -c", "bash --rcfile f -c", "zsh -c", "dash -c", "ksh -c", "$dir/bash -c",
                       "bash &>f -c", "bash >|f -c", "bash 2>f -c", "bash <<<x -c", "time eval", "sudo ssh -p22 host", "ssh host -p 22",
-                      "FOO=1 ssh host", "ssh -- host", "case a in a) eval"):
+                      "FOO=1 ssh host", "ssh -- host", "case a in a) eval", "time -p ssh host", "time -p eval", "wsl ssh host",
+                      "docker exec app ash -c", "docker run --rm --entrypoint sh -v a:b img -c", "docker run --entrypoint=/bin/bash img -lc"):
             with self.subTest(words=words):
                 self.assertTrue(g.find_violations(words + script))
         for words in ("bash", "bash -e", "bash +c", "bash x.sh -c", "bash <(x) -c", "bash <(x) y -c", "bash --rcfile -c", "x.sh -c", "git log --grep eval",
-                      "SHELL=/bin/bash -c", "apt install ssh y", "ssh -p", "ssh", "> bash -c", "bash; -c", "bash & -c", "bash | -c"):
+                      "SHELL=/bin/bash -c", "apt install ssh y", "ssh -p", "ssh", "> bash -c", "bash; -c", "bash & -c", "bash | -c",
+                      "bash -n -c"):
             with self.subTest(words=words):
                 self.assertEqual(g.find_violations(words + script), [])
+
+    def test_a_script_on_standard_input_is_read(self):
+        """셸이 표준 입력에서 스크립트를 읽는 명령만 히어독과 <<<의 글을 스크립트로 읽는다."""
+        forms = ("%s <<'E'\necho `date`\nE", "%s <<-'E' > log 2>&1 && x\n\techo `date`\n\tE", "%s <<E\necho \\`date\\`\nE",
+                 "%s <<< 'echo `date`'", "cat <<'E' | %s\necho `date`\nE")
+        for words in ("bash", "sh", "ash", "/bin/bash -x", "bash -s -- a", "bash -euo pipefail", "bash -", "sudo -u app bash", "env A=1 bash",
+                      "timeout -k 5 30 bash", "time -p bash", "docker exec -i app bash", "sudo docker compose exec -T app sh", "docker run -i img sh -s",
+                      "docker run -i --entrypoint sh img", "kubectl exec -i pod -c app -- bash", "wsl -d box -- bash", "bash -c bash", "eval sh",
+                      "ssh host", "ssh -T -p 22 user@host", "ssh host bash", "ssh host 'bash -s' -- a", "ssh host 'cd x && sudo bash'",
+                      "ssh host docker exec -i app sh", "ssh host 'cat | bash'", "if bash", "f () { bash"):
+            for form in forms:
+                with self.subTest(words=words, form=form):
+                    self.assertTrue(g.find_violations(form % words))
+        for words in ("cat", "python3 -", "node", "mysql app", "git commit -F -", "git commit -F - -- scripts/bash", "gh pr create --body-file -",
+                      "gh issue create --label bash --body-file -", "sudo tee /usr/local/bin/bash", "tee /etc/sh", "docker build -t bash -",
+                      "docker exec -i db mysql app", "docker run -i --name bash img python3 -", "kubectl apply -n sh -f -", "xargs bash",
+                      "bash script.sh", "bash -x script.sh a", "bash -n", "bash -c 'cat > f'", "bash -c", "sh -c 'mysql app'", "ssh", "ssh host python3",
+                      "ssh host 'cat > f'", "ssh host 'cat > f && bash f'", "ssh host 'bash < f'", "ssh host 'date | bash'", "ssh host 'mysql sh'",
+                      "read -r x", "bash x.sh; cat"):
+            for form in forms:
+                with self.subTest(words=words, form=form):
+                    self.assertEqual(g.find_violations(form % words), [])
+        for words in ("bash 3", "bash | cat ", "bash; cat ", "cat <<<x | bash; cat "):      # 다른 파일 번호, 다른 명령의 히어독
+            with self.subTest(words=words):
+                self.assertEqual(g.find_violations(words + "<<'E'\n`date`\nE"), [])
+        self.assertEqual(g.find_violations("cat <<'E' | tee f | bash\n`date`\nE"), [])     # 파이프로 넘긴 글은 보지 않는다
 
     def test_strict_mode_does_not_judge_dollar_paren_inside_the_script(self):
         self.assertEqual(g.find_violations("bash -c 'echo \"a $(date)\" # `x`'", strict=True), [])
@@ -583,16 +641,22 @@ NESTED_DRIVER = """mark() { printf RAN >&2; }
 REAL=$BASH
 bash() { "$REAL" "$@"; }
 sh() { "$REAL" "$@"; }
-export -f mark bash sh
-export REAL
-pass() { while [ $# -gt 0 ]; do case $1 in bash|sh) "$@"; return;; esac; shift; done; }
+ash() { "$REAL" "$@"; }
+pass() {
+  while [ $# -gt 0 ]; do
+    case $1 in --entrypoint) set -- "$2" "${@:4}"; continue;; bash|sh|ash) "$@"; return;; esac; shift
+  done
+}
 for name in env sudo timeout docker kubectl xargs; do eval "$name() { pass \\"\\$@\\"; }"; done
-git() { :; }
+for name in git gh mysql python3; do eval "$name() { :; }"; done
+cat() { while IFS= read -r line; do printf '%s\\n' "$line"; done; }
 ssh() {
   while [[ ${1-} == -* ]]; do case $1 in -p|-o|-i) shift 2;; *) shift;; esac; done
   shift
-  "$REAL" -c "$*"
+  if [ $# -gt 0 ]; then "$REAL" -c "$*"; else "$REAL"; fi
 }
+export -f mark bash sh ash pass sudo docker mysql python3 cat
+export REAL
 w=abc
 dir=$1
 for f in "$dir"/c*.sh; do
@@ -767,6 +831,10 @@ printf '%s\n' "$msg" 'done `mark`'
 while IFS= read -r l; do [[ $l =~ ^[[:space:]]*(#|$) ]] && continue; echo "v `mark`"; done <<< 'k'
 === regex with an optional comment group | ran
 while IFS= read -r l; do [[ $l =~ ^[[:space:]]*(#.*)?$ ]] && continue; echo "use `mark`"; done <<< 'k'
+=== regex group holding a hash after the function keyword | ran
+function f { [[ $w =~ ^(#|a) ]] && echo "x `mark`"; }; f
+=== regex group holding a hash after a function name and a blank | ran
+f () { [[ $w =~ ^(#|a) ]] && echo "x `mark`"; }; f
 === regex loop captured in double quotes, then a commit message | ran
 out="$(while IFS= read -r line; do
   [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
@@ -1167,6 +1235,123 @@ ssh host bash -c '\`mark\`'
 bash -c 'eval "bash -c '"'"'echo \`mark\`'"'"'"'
 === double-parenthesis text does not hide the command | ran
 ((1)); bash -c 'echo `mark`'
+=== quoted here-document read by a shell | ran
+bash <<'E'
+echo "now: `mark`"
+E
+=== quoted here-document read by a shell, protected | dead
+bash -s -- a <<'E'
+echo 'use `mark`' "\`mark\`" # `mark`
+: <<'X'
+`mark`
+X
+E
+=== tab-stripped here-document read by a shell | ran
+sh -s <<-'E'
+<TAB>: <<'X'
+<TAB>it's
+<TAB>X
+<TAB>echo `mark`
+<TAB>E
+=== escaped backtick in an unquoted here-document read by a shell | ran
+bash <<E
+echo "$w: \`mark\`"
+E
+=== escaped backtick in an unquoted here-document, quoted again for the shell | dead
+bash <<E
+echo '$w "\`mark\`"'
+E
+=== here-string read by a shell | ran
+bash <<< 'echo `mark`'
+=== here-string read by a shell, protected | dead
+bash <<< "echo '\`mark\`'"
+=== here-document for a script file | dead
+bash /dev/null <<'E'
+echo `mark`
+E
+=== here-document for a -c script that does not run it | dead
+bash -c 'read -r x' <<'E'
+echo `mark`
+E
+=== here-document for a -c script that starts a shell | ran
+bash -c 'cd . && bash' <<'E'
+echo `mark`
+E
+=== the last here-document is the standard input | dead
+bash <<'A' <<'B'
+echo `mark`
+A
+echo '`mark`'
+B
+=== here-document on another descriptor | dead
+bash /dev/null 3<<'E'
+echo `mark`
+E
+=== here-document behind sudo and docker exec | ran
+sudo docker exec -i app sh <<'E'
+echo `mark`
+E
+=== here-document for a program behind docker exec | dead
+docker exec -i db mysql app <<'E'
+SELECT `mark` FROM t;
+E
+=== here-document for ssh without a command | ran
+ssh -T host <<'E'
+echo `mark`
+E
+=== here-document for a shell on the remote side | ran
+ssh host 'cd . && bash -s' <<'E'
+echo `mark`
+E
+=== here-document for a remote docker exec | ran
+ssh host docker exec -i app bash <<'E'
+echo `mark`
+E
+=== here-document for another remote program | dead
+ssh host python3 - <<'E'
+print("`mark`")
+E
+=== here-document text saved on the remote side | dead
+ssh host 'cat > /dev/null' <<'E'
+echo `mark`
+E
+=== here-document handed on by cat | ran
+cat <<'E' | bash
+echo `mark`
+E
+=== here-document of a commit message that names a shell | dead
+git commit -F - -- scripts/bash <<'E'
+use `mark`
+E
+=== here-document captured from a shell | ran
+v="$(ssh host bash <<'E' 2>&1
+echo `mark`
+E
+)"; echo "$v" >&2
+=== script from a quoted here-document in a substitution | ran
+bash -c "$(cat <<'E'
+echo "now: `mark`"
+E
+)"
+=== script from a quoted here-document in a substitution, protected | dead
+ssh host "cd .; $(cat <<'E'
+echo 'use `mark`'
+E
+)"
+=== function with a blank before its parentheses | ran
+f () { ssh host 'echo `mark`'; }; f
+=== function keyword | ran
+function f { eval 'echo `mark`'; }; f
+=== function keyword, protected | dead
+function f { ssh host 'echo "\`mark\`"'; }; f
+=== case arm with an opening parenthesis | ran
+case a in (a) ssh host 'echo `mark`';; esac
+=== second case arm with an opening parenthesis, inner case | ran
+case b in (a) :;; (b) case c in (c) eval 'echo `mark`';; esac;; esac
+=== behind docker run with an entry point | ran
+docker run --rm --entrypoint sh img -c 'echo `mark`'
+=== behind docker exec, another shell | ran
+docker exec app ash -c 'echo `mark`'
 '''
 
 
