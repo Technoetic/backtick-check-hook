@@ -226,6 +226,8 @@ BLOCK = {
     "new-item-value": "New-Item a.md -Value \"use ¤x¤ now\"",
     "new-item-short-value": "ni a.md -v \"use ¤x¤ now\"",
     "alias-sc": "sc a.md \"use ¤x¤ now\"",
+    "alias-ac": "ac a.md \"use ¤x¤ now\"",
+    "alias-tee": "\"use ¤x¤ now\" | tee a.md",
     "redirect": "\"use ¤x¤ now\" > a.md",
     "redirect-append": "echo \"use ¤x¤ now\" >> a.md",
     "redirect-one": "echo \"use ¤x¤ now\" 1> a.md",
@@ -449,6 +451,7 @@ ALLOW = {
     "null-redirect": "Write-Output \"use ¬x¬ now\" > $null",
     "nul-redirect": "Write-Output \"use ¬x¬ now\" > nul",
     "tee-to-variable": "\"use ¬x¬ now\" | Tee-Object -Variable v | Out-Host",
+    "alias-tee-to-variable": "\"use ¬x¬ now\" | tee -Variable v",
     "console-text-with-set-variable": "Write-Output \"use ¬x¬ now\"; Set-Variable n 'ok'; gh pr comment 1 -b $n",
     "console-string-with-set-variable": "\"use ¬x¬ now\"\nSet-Variable n 'ok'; gh pr comment 1 -b $n",
     "console-function-in-a-loop-value": "function Get-Msg { \"use ¬x¬ now\" }\n$l = foreach ($f in $files) { Write-Host (Get-Msg); $f }; git add $l",
@@ -648,6 +651,11 @@ class DecisionTests(unittest.TestCase):
                 self.assertNotIn("¤", marked)
                 self.check(marked)
 
+    def test_every_command_that_writes_a_file(self):
+        for name in ("Set-Content", "Add-Content", "Out-File", "Tee-Object", "Export-Csv", "Export-Clixml", "sc", "ac", "tee", "epcsv"):
+            with self.subTest(name=name):
+                self.check("\"use ¤x¤ now\" | " + name + " a.md")
+
     def test_text_that_never_closes_is_blocked_only_near_gh_git_or_a_file(self):
         for name, marked in UNTERMINATED.items():
             with self.subTest(case=name):
@@ -788,6 +796,10 @@ class LimitTests(unittest.TestCase):
                 self.assertIsNone(g.find_problem(command))
                 with mock.patch.object(g.time, "process_time", side_effect=[0.0] * 50 + [1e9] * 1000):
                     self.assertEqual(g.find_problem(command).reason, "incomplete")
+        command = "git x" + text_of(" \"¤q x\"") * 100
+        self.assertEqual(g.find_problem(command).reason, "damage")
+        with mock.patch.object(g.time, "process_time", side_effect=[0.0] * 50 + [1e9] * 1000):
+            self.assertEqual(g.find_problem(command).reason, "incomplete")
 
 
 class SpeedTests(unittest.TestCase):

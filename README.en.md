@@ -80,7 +80,7 @@ Invoke-RestMethod $url -Method Post -Body "run `npm test` first"
   - **The text leaves.** It goes to gh or git, to `Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `New-Item -Value` or `Export-Csv`, to `>` or `>>`, or to a .NET file write such as `[IO.File]::WriteAllText`. The checker follows variables, pipes, function parameters and the text that functions return backwards. A string given to `iex`, `powershell -Command` or `[scriptblock]::Create` is read once more as code.
 - **Allowed.** Clear escapes (`` `n `` `` `r`n `` `` `t `` `` `$ `` ` `` `) pass even in gh and git commands. Backticks stay literal in single quotes, `@'...'@`, comments and after `--%`. `` "$name`_x" ``, which ends a variable name, and line continuations pass. Text that only reaches the screen, as with `Write-Host`, passes even if the same block calls gh or git.
 - **Missed.** Commands inside `.ps1` files, PowerShell started from the Bash tool, `-EncodedCommand`, and `bash -c '...'` in single quotes. Text sent anywhere other than gh, git or a file, for example with `Invoke-RestMethod` or `curl.exe`. A command called by a name from `Set-Alias`, and text added with `Add-Member`. A `` `n… `` or `` `t… `` without a closing backtick that does not start a known code word counts as a line break or tab.
-- **Blocked without need.** `` `" `` in text that becomes a gh or git argument, because Windows PowerShell 5.1 drops the double quote. That includes a search term for `gh --search` or `git log --grep`. A pattern that only PowerShell uses, as in `Select-String` or `-match`, passes. PowerShell 7 keeps the quote, but the hook cannot tell which one will run the command. `` `u{1F680} ``, which only PowerShell 7 understands. A variable that held damaged text once, even if clean text replaced it before sending. Damaged text in a search term or a condition, if the result goes to gh, git or a file. Text after a line break that happens to form a code word, as in `` `tags ``.
+- **Blocked without need.** `` `" `` in text that becomes a gh or git argument, because Windows PowerShell 5.1 drops the double quote. That includes a search term for `gh --search` or `git log --grep`. An argument wrapped as a whole, as in `` "`"$path`"" ``, passes because paths are often written that way. 5.1 drops those quotes too. A pattern that only PowerShell uses, as in `Select-String` or `-match`, passes. PowerShell 7 keeps the quote, but the hook cannot tell which one will run the command. `` `u{1F680} ``, which only PowerShell 7 understands. A variable that held damaged text once, even if clean text replaced it before sending. Damaged text in a search term or a condition, if the result goes to gh, git or a file. Text after a line break that happens to form a code word, as in `` `tags ``.
 - **Bounds.** A command longer than 400,000 characters, nested too deeply or not read within 3 seconds is blocked if it has a backtick and a gh, git or file write. So is a string that never closes. The [head of the checker](scripts/ps_publish_guard.py) lists every known gap (in Korean).
 
 ### When a command is blocked
@@ -104,7 +104,7 @@ Every installed hook has a time limit of 30 seconds. Within it, the checker give
 **Claude Code** checks Bash and Monitor calls with the Bash checker and PowerShell calls with the PowerShell checker.
 
 - Windows needs Git Bash. Without it the installer refuses. Linux and macOS use `/bin/sh` and `/bin/bash`.
-- At startup, resume, clear, compact and fork, a self-test sends sample input to the registered hooks and reports problems in the conversation. Subagents do not see that report.
+- At startup, resume, clear, compact and fork, a self-test sends sample input to the registered Bash hook, checks that the PowerShell checker decides, and reports problems in the conversation. Subagents do not see that report. To run the registered PowerShell hook too, use `doctor`.
 - It also works as a native plugin: `claude --plugin-dir` followed by the absolute package path. That covers one conversation and has no counters or session check. Use either the installer or the plugin, not both.
 - The plugin looks for Python on `PATH` but never uses one inside the workspace. If you open a folder that contains your Python, such as your home folder, the check is off and the start notice says why.
 - Shell commands embedded in a skill are not checked. Claude Code announces them through PreSkillShellCommand instead of PreToolUse, which this hook uses. [Claude Code hook reference](https://code.claude.com/docs/en/hooks)
@@ -144,7 +144,7 @@ python -I -X utf8 -B install.py reset-stats --host codex
 | Errors / Timeout | Checker failures / checks longer than 10 seconds. A hook that the host never started or killed cannot be counted. |
 | registered | Settings and installed files are as they were installed. |
 | changed | Settings or installed files were changed after the installation. |
-| disabled | Your settings switch the hook off, with `disableAllHooks` in Claude Code or `enabled: false` in Antigravity. |
+| disabled | Your settings switch the hook off, with `disableAllHooks` in Claude Code, `[features] hooks = false` in the `config.toml` of Codex or `enabled: false` in Antigravity. |
 | missing-python | The registered Python is gone and the check is off. |
 | other-version | The installed version differs from the package you are running. |
 | check-doctor | The state could not be read. `doctor` says why. |
@@ -181,8 +181,8 @@ echo plain
 | Host | Version | Method | Result |
 |---|---|---|---|
 | Claude Code | 2.1.355 | `tools/live_check.py --host claude` on Windows | In the Bash and PowerShell tools the blocked command did not run and the allowed one did |
-| Codex CLI | 0.180.0-alpha.5 | `tools/live_check.py --host codex` on Windows, once with a model that calls the shell tool (`gpt-5.4`) and once with a model that calls it from code (`gpt-6.2-sol`) | In both ways the blocked command did not run and the allowed one did |
-| Antigravity | 1.6.2 | `agy plugin validate --strict` on Windows | No error or warning about the registration. Not tried in a real conversation |
+| Codex CLI | 0.180.0-alpha.5.1 | `tools/live_check.py --host codex` on Windows, once with a model that calls the shell tool (`gpt-5.4`) and once with a model that calls it from code (`gpt-6.2-sol`) | In both ways the blocked command did not run and the allowed one did |
+| Antigravity | 1.6.3 | `agy plugin validate --strict` on Windows | No error or warning about the registration. Not tried in a real conversation |
 | Codex app | | | Not tried |
 
 `tools/live_check.py` runs the installed CLI in a temporary profile while a scripted model on the same PC requests tool calls. Each command prints a number that only the shell can compute, so a command that is merely quoted never counts as run. No host was run on Linux or macOS. The automatic tests cover Windows with Python 3.11 to 3.15, two code pages, PowerShell 5.1 and 7 and Git Bash, and Ubuntu and macOS with Python 3.11 and 3.15. macOS uses its own Bash 3.2.

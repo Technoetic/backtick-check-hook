@@ -522,6 +522,8 @@ E
 bash <<E
 echo \"'\`ls\`'\"
 E
+=== shell name to look for in a file | dead
+grep -n bash -c '`ls`' a.md
 === shell name to look for in the input | dead
 grep bash - <<'E'
 `ls`
@@ -672,6 +674,11 @@ class ReadingTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual([v.where for v in g.find_violations(text)], ["unquoted shell code"])
 
+    def test_a_command_that_only_uses_its_words_as_text_runs_no_script(self):
+        for name in g._PRINTERS:
+            with self.subTest(name=name):
+                self.assertEqual(g.find_violations(name + " bash -c '`ls`'"), [])
+
     def test_line_column_and_excerpt(self):
         for text, line, col, near in (("\n\n`x`", 3, 1, "  `x`"),
                                       ("a" * 34 + " `x`", 1, 36, "..." + "a" * 33 + " `x`"),
@@ -771,6 +778,19 @@ class MainTests(unittest.TestCase):
             with mock.patch.object(g.sys, "stdout") as stdout:
                 stdout.buffer.write.side_effect = OSError("closed")
                 self.assertEqual(g.main(["--self-test"]), 3)
+
+    def test_start_check_tries_the_powershell_checker_too(self):
+        with tempfile.TemporaryDirectory(prefix="bash-self-test-") as tmp:
+            checker = Path(tmp).resolve() / "ps_publish_guard.py"
+            note = "note: PowerShell commands are not checked, because %s is missing or damaged" % checker
+            real = Path(g.__file__).with_name(checker.name).read_text(encoding="utf-8")
+            with mock.patch.object(g, "__file__", str(checker.with_name("bash_quote_guard.py"))), mock.patch.object(g, "self_test", return_value=[]):
+                for text, problems in ((None, [note]), ("def find_problem(", [note]), ("def find_problem(text):\n    return None", [note]), (real, [])):
+                    with self.subTest(text=text and text[:40]):
+                        if text is not None:
+                            checker.write_text(text, encoding="utf-8")
+                        self.assertEqual(g.powershell_check(), problems)
+                        self.assertEqual(_main(b"", "--self-test"), (3, g.format_self_test(problems), "") if problems else (10, "", ""))
 
     def test_probe_worker_reports_each_result_on_its_own_line(self):
         probes = [["guard one", "Bash", "echo a"], ["guard two", "Monitor", "echo b"], ["guard three", "Bash", "echo c"]]
@@ -940,6 +960,7 @@ class SelfTestReportTests(unittest.TestCase):
                 self.assertIn("사용자에게 알리세요", text)
                 self.assertTrue(text.endswith(last), text)
         self.assertNotIn("Until this is fixed", note)
+        self.assertIn("\n- too slow\n- twice\nThe computer", g.format_self_test(["unfinished: too slow", "note: twice"]))
 
 
 class SelfTestShellTests(unittest.TestCase):

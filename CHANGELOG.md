@@ -27,6 +27,7 @@
 **Claude Code**
 
 - A call without a backtick no longer starts Python. Such calls are as fast as in 0.2.0 again, with the counters on.
+- The self-test at the start of a conversation also reports a missing or damaged PowerShell checker.
 - The native plugin still ignores a Python inside the folder you open, such as your home folder. When that turns the check off, the start notice now says why.
 
 **Installer**

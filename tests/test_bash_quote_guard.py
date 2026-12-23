@@ -406,7 +406,7 @@ class NestedScriptTests(unittest.TestCase):
                  "%s <<< 'echo `date`'", "cat <<'E' | %s\necho `date`\nE")
         for words in ("bash", "sh", "ash", "/bin/bash -x", "bash -s -- a", "bash -euo pipefail", "bash -", "sudo -u app bash", "env A=1 bash",
                       "timeout -k 5 30 bash", "time -p bash", "docker exec -i app bash", "sudo docker compose exec -T app sh", "docker run -i img sh -s",
-                      "docker run -i --entrypoint sh img", "kubectl exec -i pod -c app -- bash", "wsl -d box -- bash", "bash -c bash", "eval sh",
+                      "docker run -i --entrypoint sh img", "docker run -i --rm bash", "docker run -i bash -s", "kubectl exec -i pod -c app -- bash", "wsl -d box -- bash", "bash -c bash", "eval sh",
                       "ssh host", "ssh -T -p 22 user@host", "ssh host bash", "ssh host 'bash -s' -- a", "ssh host 'cd x && sudo bash'",
                       "ssh host docker exec -i app sh", "ssh host 'cat | bash'", "if bash", "f () { bash",
                       # 옵션을 담은 변수, 값을 받는 옵션, 진입점, 표준 입력을 파일 이름으로 준 것
@@ -429,7 +429,7 @@ class NestedScriptTests(unittest.TestCase):
                       # 셸 이름이 옵션의 값이거나 다른 명령의 인자다
                       "docker run --rm -i lint:stable -s bash -", "docker run --rm -i --entrypoint bash img /app/run.sh", "docker exec -i web grep bash",
                       "docker exec -i web tee /usr/local/bin/sh", "docker run -i --entrypoint tee img /etc/bash", "docker exec -i -w bash app cat",
-                      "docker ps bash", "kubectl exec -i pod -c bash -- cat", "chroot /mnt tee /etc/bash", "ssh $HOST cat", "ssh $OPTS user@host cat",
+                      "docker ps bash", "docker run -i bash cat", "docker run -i bash x.sh", "kubectl exec -i pod -c bash -- cat", "chroot /mnt tee /etc/bash", "ssh $HOST cat", "ssh $OPTS user@host cat",
                       "source x.sh", ". ./sh"):
             for form in forms:
                 with self.subTest(words=words, form=form):
@@ -445,6 +445,24 @@ class NestedScriptTests(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertEqual(g.find_violations(words + "<<'E'\n`date`\nE"), [])
         self.assertEqual(g.find_violations("cat <<'E' | tee f | bash\n`date`\nE"), [])     # 파이프로 넘긴 글은 보지 않는다
+
+    def test_an_address_in_the_remote_script_is_not_the_host(self):
+        """ssh $변수 뒤의 낱말은 통째로 사용자@호스트 꼴일 때만 호스트다. 메일 주소나 git@가 든 스크립트는 스크립트로 읽는다."""
+        for host in ("web", "me@web", "$HOST", "${HOST}", "$1", "\"$HOST\"", "$U@$H", "-p 22 $HOST", "$HOST -p 22", "$OPTS me@web",
+                     "$OPTS -p 22 me@web", "$OPTS \"$U@$H\"", "\"${OPTS[@]}\" $HOST", "\"${OPTS[@]}\" web"):
+            for script in ("'git pull git@h.com:a/b && echo `date`'", "\"npm i a@latest; echo \\`date\\`\"", "echo a@b '`date`'"):
+                with self.subTest(host=host, script=script):
+                    self.assertTrue(g.find_violations("ssh %s %s" % (host, script)))
+            for program in ("'cat > app@.service'", "'mail -s report a@b.c'", "tee a@b.md"):
+                with self.subTest(host=host, program=program):
+                    self.assertEqual(g.find_violations("ssh %s %s <<'E'\necho `date`\nE" % (host, program)), [])
+
+    def test_options_without_a_value_do_not_hide_the_shell(self):
+        for option in ("--rm --init --interactive --stdin --tty --detach --privileged --read-only --publish-all --quiet --no-deps --build"
+                       " --no-healthcheck --service-ports --no-tty --no-TTY --remove-orphans --use-aliases --quiet-pull --quiet-build"
+                       " --replace --no-hosts --disable-content-trust --oom-kill-disable").split():
+            with self.subTest(option=option):
+                self.assertTrue(g.find_violations("docker run -i %s img sh <<'E'\necho `date`\nE" % option))
 
     def test_strict_mode_does_not_judge_dollar_paren_inside_the_script(self):
         self.assertEqual(g.find_violations("bash -c 'echo \"a $(date)\" # `x`'", strict=True), [])
@@ -1295,6 +1313,12 @@ echo `mark`
 E
 === ssh options in a variable | ran
 o='-p 22'; ssh $o user@host <<'E'
+echo `mark`
+E
+=== ssh to a host in a variable, an address in the script | ran
+h=web; ssh $h 'echo a@b "`mark`"'
+=== ssh to a host in a variable, an address in the command of another program | dead
+h=web; ssh $h 'cat > /dev/null # a@b' <<'E'
 echo `mark`
 E
 === ssh options in an array, a remote shell | ran

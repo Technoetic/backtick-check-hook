@@ -464,11 +464,28 @@ def add_owned(table, owned, where):
         current.extend(copy.deepcopy(rows))
 
 
+def codex_features():
+    """The [features] table of Codex's own settings. Codex itself reports a file that it cannot read."""
+    import tomllib  # New in Python 3.11, and an older Python has to get as far as our message about its version.
+    try:
+        settings = tomllib.loads((location("codex").parent / "config.toml").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        settings = {}
+    features = settings.get("features")
+    return features if isinstance(features, dict) else {}
+
+
 def switched_off(config, host):
     """The reason and the fix if a setting keeps the registered hook from running."""
     where = display_path(location(host))
     if host == "claude" and config.get("disableAllHooks") is True:
         setting = '"disableAllHooks"'
+    elif host == "codex":
+        features = codex_features()
+        name = "hooks" if "hooks" in features else "codex_hooks"  # The old name still works, and the new one wins.
+        if features.get(name) is not False:
+            return None
+        setting, where = f'"{name}" under "[features]"', display_path(location(host).with_name("config.toml"))
     elif host == "antigravity" and registrations(config, host).get("enabled") is False:
         setting = f'"enabled" under "{NAME}"'
     else:

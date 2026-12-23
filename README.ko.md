@@ -63,7 +63,7 @@ Invoke-RestMethod $url -Method Post -Body "run `npm test` first"
   - **그 글이 나간다.** gh·git 명령, `Set-Content`·`Add-Content`·`Out-File`·`Tee-Object`·`New-Item -Value`·`Export-Csv`, `>`·`>>`, `[IO.File]::WriteAllText` 같은 파일 쓰기가 나가는 자리다. 변수, 파이프, 함수의 매개변수, 함수가 돌려준 글을 거슬러 따라간다. `iex`·`powershell -Command`·`[scriptblock]::Create`에 넘긴 문자열은 코드로 한 번 더 읽는다.
 - **통과시키는 것.** 뜻이 분명한 이스케이프(`` `n `` `` `r`n `` `` `t `` `` `$ `` ` `` `)는 gh·git 명령에서도 통과한다. 작은따옴표와 `@'...'@`, 주석, `--%` 뒤의 백틱은 글자로 남으므로 통과한다. 변수 이름을 끊는 `` "$name`_x" ``와 줄 끝의 줄 이음도 통과한다. `Write-Host`처럼 화면에만 쓰는 글은 같은 블록에서 gh·git을 부르더라도 막지 않는다.
 - **놓치는 것.** `.ps1` 파일 안의 명령, Bash 도구에서 띄운 PowerShell, `-EncodedCommand`, 작은따옴표로 넘긴 `bash -c '...'`는 보지 않는다. `Invoke-RestMethod`·`curl.exe`처럼 gh·git·파일이 아닌 곳으로 보내는 글도 보지 않는다. `Set-Alias`로 지은 이름으로 부른 명령과 `Add-Member`로 넣은 글은 따라가지 못한다. 닫는 백틱이 없고 아는 코드 낱말도 아닌 `` `n… ``·`` `t… ``는 줄바꿈과 탭으로 본다.
-- **지나치게 막는 것.** gh·git 인자로 들어가는 글의 `` `" ``는 Windows PowerShell 5.1에서 큰따옴표가 사라져서 막는다. `gh --search`나 `git log --grep`에 넘기는 검색어도 그렇다. `Select-String`이나 `-match`처럼 PowerShell 안에서만 쓰는 검색어와 정규식은 통과한다. PowerShell 7에서는 멀쩡하지만 훅은 어느 쪽이 실행할지 알 수 없다. 7에서만 되는 `` `u{1F680} ``도 막는다. 보내기 전에 바른 글로 덮어쓴 변수에 깨진 글이 한 번이라도 들어갔으면 막는다. 검색어나 조건에 쓴 깨진 글도 그 결과가 gh·git·파일로 나가면 막는다. 줄바꿈 뒤의 글이 `` `tags ``처럼 우연히 코드 낱말이 되어도 막는다.
+- **지나치게 막는 것.** gh·git 인자로 들어가는 글의 `` `" ``는 Windows PowerShell 5.1에서 큰따옴표가 사라져서 막는다. `gh --search`나 `git log --grep`에 넘기는 검색어도 그렇다. 글 전체를 감싼 인자(`` "`"$path`"" ``)는 경로를 넘길 때 흔히 쓰는 꼴이라 통과한다. 그 따옴표도 5.1에서는 사라진다. `Select-String`이나 `-match`처럼 PowerShell 안에서만 쓰는 검색어와 정규식은 통과한다. PowerShell 7에서는 멀쩡하지만 훅은 어느 쪽이 실행할지 알 수 없다. 7에서만 되는 `` `u{1F680} ``도 막는다. 보내기 전에 바른 글로 덮어쓴 변수에 깨진 글이 한 번이라도 들어갔으면 막는다. 검색어나 조건에 쓴 깨진 글도 그 결과가 gh·git·파일로 나가면 막는다. 줄바꿈 뒤의 글이 `` `tags ``처럼 우연히 코드 낱말이 되어도 막는다.
 - **상한.** 400,000자를 넘거나 너무 깊게 겹치거나 3초 안에 다 읽지 못하면, 백틱과 gh·git·파일 쓰기가 함께 있을 때 막는다. 닫히지 않은 문자열도 그렇다. 놓치거나 지나치게 막는 꼴의 전체 목록은 [검사기의 머리말](scripts/ps_publish_guard.py)에 있다.
 
 ### 막혔을 때
@@ -94,7 +94,7 @@ python -I -X utf8 -B install.py doctor --host codex
 **Claude Code** — Bash·Monitor 도구에는 Bash 검사기를, PowerShell 도구에는 PowerShell 검사기를 쓴다.
 
 - Windows에서는 Git Bash가 있어야 한다. 없으면 설치기가 거부한다. Linux와 macOS에서는 `/bin/sh`와 `/bin/bash`를 쓴다.
-- 대화를 시작·재개할 때와 비우기(`/clear`)·압축(`/compact`)·갈라내기(fork) 뒤에 등록된 훅에 시험 입력을 넣어 보고, 문제가 있으면 대화에 알린다. 하위 에이전트에게는 이 알림이 보이지 않는다.
+- 대화를 시작·재개할 때와 비우기(`/clear`)·압축(`/compact`)·갈라내기(fork) 뒤에 등록된 Bash 훅에 시험 입력을 넣어 보고, PowerShell 검사기가 판정하는지도 본다. 문제가 있으면 대화에 알린다. 하위 에이전트에게는 이 알림이 보이지 않는다. 등록된 PowerShell 훅까지 돌려 보는 것은 `doctor`다.
 - 네이티브 플러그인으로도 쓸 수 있다. `claude --plugin-dir` 뒤에 패키지의 절대 경로를 준다. 그 대화에만 적용되고 통계와 세션 확인은 되지 않는다. 설치기와 플러그인 중 하나만 쓴다.
 - 플러그인은 `PATH`에서 Python을 찾되 작업 폴더 안의 것은 쓰지 않는다. 그래서 홈 폴더처럼 Python이 들어 있는 폴더에서 열면 검사가 꺼지고, 시작 알림이 그 이유를 알려 준다.
 - 스킬 본문에 박힌 셸 명령은 검사하지 않는다. Claude Code는 그 명령을 이 훅이 쓰는 PreToolUse가 아니라 PreSkillShellCommand로 알린다. [Claude Code 훅 참조](https://code.claude.com/docs/en/hooks)
@@ -134,7 +134,7 @@ python -I -X utf8 -B install.py reset-stats --host codex
 | Errors / Timeout | 검사기의 오류 / 10초 초과. 호스트가 훅을 부르지 않았거나 중간에 끝낸 일은 알 수 없다. |
 | registered | 설정과 설치 파일이 설치할 때 그대로다. |
 | changed | 설정이나 설치 파일이 설치 뒤에 바뀌었다. |
-| disabled | 설정에서 훅이 꺼져 있다. Claude Code의 `disableAllHooks`나 Antigravity의 `enabled: false` 때문이다. |
+| disabled | 설정에서 훅이 꺼져 있다. Claude Code의 `disableAllHooks`, Codex `config.toml`의 `[features] hooks = false`, Antigravity의 `enabled: false` 때문이다. |
 | missing-python | 등록된 Python이 없어 검사가 꺼져 있다. |
 | other-version | 설치된 버전이 지금 실행한 패키지와 다르다. |
 | check-doctor | 상태를 읽지 못했다. `doctor`가 이유를 알려 준다. |
@@ -171,8 +171,8 @@ echo plain
 | 호스트 | 버전 | 방법 | 결과 |
 |---|---|---|---|
 | Claude Code | 2.1.355 | `tools/live_check.py --host claude`, Windows | Bash와 PowerShell 도구에서 막을 명령은 실행되지 않고 통과할 명령은 실행됨 |
-| Codex CLI | 0.180.0-alpha.5 | `tools/live_check.py --host codex`, Windows. 셸 도구를 직접 부르는 모델(`gpt-5.4`)과 코드로 부르는 모델(`gpt-6.2-sol`)로 한 번씩 | 두 방식 모두 막을 명령은 실행되지 않고 통과할 명령은 실행됨 |
-| Antigravity | 1.6.2 | `agy plugin validate --strict`, Windows | 등록 형식에 오류와 경고가 없음. 실제 대화에서는 확인하지 않음 |
+| Codex CLI | 0.180.0-alpha.5.1 | `tools/live_check.py --host codex`, Windows. 셸 도구를 직접 부르는 모델(`gpt-5.4`)과 코드로 부르는 모델(`gpt-6.2-sol`)로 한 번씩 | 두 방식 모두 막을 명령은 실행되지 않고 통과할 명령은 실행됨 |
+| Antigravity | 1.6.3 | `agy plugin validate --strict`, Windows | 등록 형식에 오류와 경고가 없음. 실제 대화에서는 확인하지 않음 |
 | Codex 앱 | | | 확인하지 않음 |
 
 `tools/live_check.py`는 설치된 CLI를 임시 프로필에서 실행하고, 이 PC에서 도는 모의 모델이 도구 호출을 보내게 한다. 명령이 실행됐는지는 셸이 계산해야만 나오는 숫자가 결과에 있는지로 가린다. Linux와 macOS에서는 호스트를 실제로 돌려 보지 않았다.

@@ -29,7 +29,7 @@ PowerShell은 큰따옴표와 @"..."@ 안의 백틱을 이스케이프로 읽는
   - 놓치는 꼴: 닫는 백틱이 없고 낱말 목록에도 없는 `n…·`t…은 줄바꿈·탭으로 본다. `n이라는 표기 자체를 설명하는 글도 그렇다.
     `tokio $v`을 처럼 목록에 없는 `n…·`t… 낱말이 $변수로 끝나고 한글·괄호가 붙은 것, `$HOME``n처럼 `$로 연 표기에 `n을 붙인 것,
     다른 글에 끼운 "`"$name`"". Add-Member로 넣은 글, 클래스 메서드에 넘긴 글, & $이름으로 부른 함수, 변수에 담은 블록을
-    ForEach-Object에 넘긴 것.
+    ForEach-Object에 넘긴 것, throw로 던진 글을 catch에서 $_로 쓴 것.
     식 가운데의 값에 붙여 쓴 #(5# 주석, 2>&1# 주석, ${a}# 주석)은 주석인데 글자로 읽는다
   - 지나치게 막는 꼴: PowerShell 7에서는 멀쩡한 gh·git 인자의 `"와 `u{1F680}(어느 PowerShell이 돌지 알 수 없다),
     보내기 전에 바른 글로 덮어쓴 변수, 검색어·조건·요청 본문에 쓴 깨진 글(그 결과가 나가면 막는다), 같은 함수에 다른 인자로 넘긴
@@ -695,6 +695,7 @@ class _Judge:
     def carries(self, pos, sink, strict):
         """pos의 글이 sink까지 이어지는지. 화면에 쓰는 문장의 글은 이어지지 않는다. strict면 값 그대로 이어지는 글만 친다:
         다른 명령이나 메서드의 인자, 견주는 말(-match "글")은 값을 찾는 데 쓰일 뿐이다."""
+        self.tick()
         start = self.opens.get(pos, pos)
         if strict and _COMPARED.search(_before(self.code, start)):
             return False

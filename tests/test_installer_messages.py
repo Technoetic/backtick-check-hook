@@ -376,6 +376,23 @@ class DoctorTextTests(InstallerCase):
                     for line in self.run_cli("report").splitlines():
                         self.assertLessEqual(len(line), 100, line)
 
+    def test_codex_settings_that_switch_every_hook_off(self):
+        self.install("codex")
+        settings = self.h.configs["codex"].with_name("config.toml")
+        for text, name in (("[features]\nhooks = false\n", "hooks"), ("\ufefffeatures.hooks = false\n", "hooks"),
+                           ("[features]\ncodex_hooks = false\n", "codex_hooks"), ("[features]\nhooks = true\ncodex_hooks = false\n", None),
+                           ("[features]\nhooks = true\n", None), ("[features]\nother = false\n", None), ("features = false\n", None),
+                           ("model = \"x\"\n", None), ("[features\n", None), (b"\xff", None)):
+            with self.subTest(text=text):
+                settings.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+                self.assertEqual(self.status("codex")["registration"], "disabled" if name else "registered")
+                shown = self.run_cli("doctor", "--host", "codex", code=int(name is not None))
+                self.assertEqual(f'Remove "{name}" under "[features]" from ' in shown, name is not None)
+                self.assertEqual(f'Warning: The hook is switched off by "{name}"' in self.install("codex"), name is not None)
+        self.assertIn("config.toml", str(settings))
+        settings.unlink()
+        self.assertEqual(self.status("codex")["registration"], "registered")
+
     def test_json_keeps_the_earlier_fields(self):
         self.install("codex")
         result = json.loads(self.run_cli("doctor", "--host", "codex", "--json"))

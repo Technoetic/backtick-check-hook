@@ -48,12 +48,14 @@ _PRINTERS = ("echo", "printf", "grep", "egrep", "fgrep", "rg")   # 인자를 글
 _RUNNERS = ("sudo", "doas", "env", "timeout", "nohup", "nice", "stdbuf", "setsid", "command", "exec", "xargs", "sshpass", "wsl")
 _CONTAINERS = ("docker", "docker-compose", "podman", "kubectl", "lxc")   # exec·run 뒤의 셸에 표준 입력을 넘긴다
 _SWITCHES = frozenset("--rm --init --interactive --stdin --tty --detach --privileged --read-only --publish-all --quiet --no-deps --build"
-                      " --no-healthcheck --service-ports --no-tty --no-TTY".split())      # 값을 받지 않는 옵션
+                      " --no-healthcheck --service-ports --no-tty --no-TTY --remove-orphans --use-aliases --quiet-pull --quiet-build"
+                      " --replace --no-hosts --disable-content-trust --oom-kill-disable".split())      # 값을 받지 않는 옵션
 _TAKES_VALUE = re.compile("-[itdPTq]*[^-itdPTq]")                # -u root, -itu root. -it는 받지 않고 -uroot는 붙여 썼다
 _ACCOUNTS = ("useradd", "usermod", "adduser")                    # -s /bin/bash -c '설명': 스크립트가 아니다
 _STDIN = ("/dev/stdin", "/proc/self/fd/0")
 _SSH_VALUE_OPTIONS = "BbcDEeFIiJLlmOoPpQRSWw"
 _LIST = re.compile(r'"?\$\{\w+\[[@*]\]\}"?')                     # "${SSH_OPTS[@]}"
+_USER_AT_HOST = re.compile(r"[^\s@]+@[^\s@]+")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=")
 _NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 _FUNCTION_NAME = re.compile(r"[ \t]*[^ \t\n;|&()<>]*")
@@ -840,7 +842,7 @@ class _Scanner:
             if not array and (self.s[words[k][0]] != "$" or "@" in texts[k]):
                 break
             k = _skip_ssh_options(texts, k + 1)
-            if k < len(words) and (array or "@" in texts[k]):
+            if k < len(words) and (array or _USER_AT_HOST.fullmatch(texts[k])):   # ssh $HOST 'mail a@b'의 글은 호스트가 아니다
                 host = k
         return host
 
@@ -961,8 +963,9 @@ def _reads_stdin(texts, names, first: int, k: int) -> bool:
         if names[i] in _CONTAINERS or names[i] in ("chroot", "arch-chroot"):
             if names[i] in _CONTAINERS:                    # docker exec [옵션] 컨테이너 [옵션] [--] 명령
                 i = next((j for j in range(i + 1, k) if texts[j] in ("exec", "run")), k)
-            command = _past_options(texts, _past_options(texts, i + 1) + 1)
-            return command <= k and _reads_stdin(texts, names, command, k)
+            image = _past_options(texts, i + 1)
+            command = _past_options(texts, image + 1)
+            return k == image or command <= k and _reads_stdin(texts, names, command, k)     # docker run -i bash: bash 이미지다
         if not (names[i] in _RUNNERS and names[i] != "xargs" or texts[i][:1] == "-" or texts[i][:1].isdigit()
                 or _ASSIGNMENT.match(texts[i]) or i > first and texts[i - 1][:1] == "-"):
             return False
@@ -1452,23 +1455,41 @@ def self_test(settings_paths=None, bash=None, env=None, budget: float = SELF_TES
     return problems
 
 
+def powershell_check() -> list:
+    """PowerShell 검사기를 이 프로세스에서 불러, 막을 글을 막는지 본다. 등록된 훅은 돌리지 않는다: 프로세스를 하나 더 띄우면
+    느린 PC에서 대화가 그만큼 늦게 열린다."""
+    from importlib import util
+    from pathlib import Path
+    path = Path(__file__).resolve().with_name("ps_publish_guard.py")
+    try:
+        spec = util.spec_from_file_location("ps_publish_guard", path)
+        guard = util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        if guard.find_problem('gh pr create --body "run ' + "`" + "npm test" + "`" + '"'):
+            return []
+    except Exception:
+        pass
+    return ["note: PowerShell commands are not checked, because %s is missing or damaged" % path]
+
+
 def format_self_test(problems: list) -> str:
-    slow = [problem[12:] for problem in problems if problem.startswith("unfinished: ")]
-    if slow:
+    details = ["- " + re.sub("^(?:note|unfinished): ", "", problem) for problem in problems]
+    if any(problem.startswith("unfinished: ") for problem in problems):
         return "\n".join([
             "[bash-quote-guard] NOTICE: the check of the Bash backtick guard did not finish in time. [backtick-check-hook]",
-            *("- " + text for text in slow),
-            "The computer may be slow right now, and the hook may still work. To check it, run install.py doctor --host claude",
-            "in the folder where you unpacked the package.",
+            *details,
+            "The computer may be slow right now, and the hook may still work. A new session checks again. If you used install.py,",
+            "you can also run install.py doctor --host claude in the folder where you unpacked the package.",
             "[한국어] Bash 백틱 검사 훅의 점검이 제시간에 끝나지 않았습니다. PC가 느려서일 수 있고, 훅은 동작하고 있을 수 있습니다.",
-            "  패키지를 푼 폴더에서 install.py doctor --host claude 로 다시 확인하고, 이 내용을 사용자에게 알리세요."]) + "\n"
+            "  새 대화를 열면 다시 점검합니다. install.py로 설치했다면 패키지를 푼 폴더에서 install.py doctor --host claude 로도",
+            "  확인할 수 있습니다. 이 내용을 사용자에게 알리세요."]) + "\n"
     notes_only = all(problem.startswith("note: ") for problem in problems)
     if notes_only:
         lines = ["[bash-quote-guard] NOTICE: the Bash backtick guard works in this session, but its setup has a problem."]
     else:
         lines = ["[bash-quote-guard] WARNING: the Bash backtick guard is NOT fully protecting this session."]
     lines[0] += " [backtick-check-hook]"
-    lines += ["- " + (problem[6:] if problem.startswith("note: ") else problem) for problem in problems]
+    lines += details
     if not notes_only:
         lines += ["Until this is fixed, do not put text that contains backticks inside double quotes or unquoted",
                   "here-documents: write it to a file with a file-writing tool."]
@@ -1489,7 +1510,7 @@ def main(argv=None) -> int:
         return 0
     if "--self-test" in argv:
         try:
-            problems = self_test(installed="--installed" in argv)
+            problems = self_test(installed="--installed" in argv) + powershell_check()
         except Exception as exc:
             problems = ["the self-test itself failed: %s" % exc.__class__.__name__]
         if not problems:
