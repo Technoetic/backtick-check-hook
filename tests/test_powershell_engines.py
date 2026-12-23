@@ -78,7 +78,7 @@ class SyntaxTreeTests(unittest.TestCase):
                 seen.add((start, end))
                 continue
             here = kind.startswith("Here")
-            body = g._here_body(text, start) if here else start + 1
+            body = g._HERE_OPEN.match(text, start).end() if here else start + 1
             if kind.endswith("Literal"):
                 stop = literals.get(body)
                 value = None if stop is None else g._literal(text, body, stop, not here)[0]

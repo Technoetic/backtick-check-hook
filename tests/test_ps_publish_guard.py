@@ -90,16 +90,17 @@ EVIDENCE = (
     "¬$env:$name¬_dir = 1", "¬$script:$name¬[0] = 1",
     # 닫는 백틱이 닫는 따옴표를 삼켜 다음 줄의 따옴표까지 한 글이 된 것. 짝이 맞는 `"는 아니다
     "set ¬$HOME¤\" >> a.md\necho ", "use ¬tsup¤\" >> a.md\necho ", "exit ¬0¤\" >> a.md\necho ", "a ¬\"b¬\" ¬$HOME¤\" x",
-    "¬$x = ¬\"abc¬\"", "say ¬\"hi¬\" to ¬\"¬$name¬\"", "¬$env:X=¬\"a¬\"", "5¬\" pipe", "¬$HOME¬\" and ¬\"x", "¬$x is ¬\" now",
+    "¬$x = ¬\"abc¬\"", "say ¬\"hi¬\" to ¬\"¬$name¬\"", "¬\"¬$HOME¬\" is 3.5¬\" wide", "pays ¬$5.¬\" in cash",
+    "¬$5 for a 3.5¬\" disk", "¬$env:X=¬\"a¬\"", "5¬\" pipe", "¬$HOME¬\" and ¬\"x", "¬$x is ¬\" now",
     # 만들어 낼 스크립트에서 문장을 가르는 ;
-    "¬$x = 'a'¬; npm ci", "¬$a = 1¬; ¬$b = 2", "set ¬$HOME¤; then", "set ¬$env:PATH = 'x'¤, then",
+    "¬$x = 'a'¬; npm ci", "¬$a = 1¬; ¬$b = 2", "set ¬$HOME¤; then", "use ¬nanoid v4¤; then", "set ¬$env:PATH = 'x'¤, then",
     # 결과가 같은 군더더기 이스케이프
     "issue ¬#12", "a¬, b¬, c", "¬[x¬]", "¬(a¬) ¬[b¬]", "¬{¬(a¬)¬}", "¬@¬{ a = 1 ¬}", "50¬% off", "it¬'s", "¬- one¬n¬- two", "C:¬\\x",
     "¤@types¤, b", "¤(x¤, y", "¤#id¤ and ¤! y", "¬nano¤, vim", "¬nano¤) x", "¬<b¬> ¬, ¬#x",
     "¤@types¤ b", "pass ¤-Force now", "¬nsee ¬[x¬]", "¬nmail me¬@b.co",
     "¬*bold¬* and 50¬% off", "¬nabout 50¬% off", "¬* one¬n¬* two 50¬% off", "a¤,b, set ¬$x¤, y", "${v}¬_rc¬, next",
     "Fix ¬#12, cc ¬@bob", "100¬% done ¬& tested", "subject¬nbody isn¬'t bad", "x/issues¬?state=open¬&per_page=5", "repos/$repo¬?state=all¬&per_page=5",
-    "¬'quoted¬' and ¬#3", "5 ¬> 3 ¬&¬& x", "¬nline¬n¬, x", "foo¬.bar", "a/b¬+is:open¬&page=5", "a ¬* b ¬_ c", "¬*bold¬* and ¬~x¬~",
+    "¬@here ¬*굵게¬* 공지", "¬'quoted¬' and ¬#3", "5 ¬> 3 ¬&¬& x", "¬nline¬n¬, x", "foo¬.bar", "a/b¬+is:open¬&page=5", "a ¬* b ¬_ c", "¬*bold¬* and ¬~x¬~",
     "${v}¬_rc", "${v}¬-rc", "¬tasks¤. Then", "¬tasks¤/¤notes¤ x", "use ¤.env¤, x", "gh pr list ¬¨¬n  --limit 5", "¤*.ts¤, ¤*.js¤, ok", "(¤~/.bashrc¤) x", "use ¤@¤, now", "¬(a¬), ¬#3", "¤#id¤: b ¤& c",
 )
 
@@ -374,6 +375,7 @@ BLOCK = {
     "hash-after-a-double-dash-flag": "gh issue create --label:#1 --body \"use ¤x¤ now\"",
     # 같은 줄에서 특성 뒤에 온 param, 메서드로 돌린 블록의 $_
     "param-after-an-attribute": "function New-Note { [CmdletBinding()] param([string]$Body) gh issue create -t t -b $Body }\nNew-Note \"run ¤x¤ now\"",
+    "param-as-an-argument": "git commit -m param -m \"run ¤x¤ now\"",
     "param-after-attributes-with-arguments": "function N { [CmdletBinding(DefaultParameterSetName = 'x')][OutputType([string])] param($Text)"
                                              " $Text | Set-Content a.md }\nN \"run ¤x¤ now\"",
     "for-each-method": "$items = @(\"run ¤x¤ now\", 'b'); $items.ForEach({ gh issue create -t t -b $_ })",
@@ -678,7 +680,10 @@ class DecisionTests(unittest.TestCase):
                               (BLOCK["full-path"], "C:\\Program Files\\GitHub CLI\\gh.exe"), (BLOCK["set-content"], "Set-Content notes.md"),
                               ("git add a; Set-Content a.md \"b ¤x¤ c\"; git commit -m \"d ¬y¬ e\"", "Set-Content a.md"),
                               # 깨진 글이 든 옵션이 아닐 수 있으니 옵션은 적지 않는다
-                              ("gh pr create --title t --body \"run ¤x¤ now\"", "gh pr create"), (BLOCK["pr-body"], "gh pr create")):
+                              ("gh pr create --title t --body \"run ¤x¤ now\"", "gh pr create"), (BLOCK["pr-body"], "gh pr create"),
+                              ("gh pr edit 12 34 --body \"use ¤x¤ now\"", "gh pr edit 12"),
+                              ("$tool = 'git'; & $tool commit -m \"use ¤x¤ now\"", "$tool commit -m"),
+                              ("Set-Content -Path a.md -Value \"use ¤x¤ now\"", "Set-Content -Path a.md -Value")):
             with self.subTest(command=command):
                 self.assertEqual(g.find_problem(text_of(command)).sink, sink)
 

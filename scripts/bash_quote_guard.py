@@ -60,6 +60,7 @@ _FUNCTION_NAME = re.compile(r"[ \t]*[^ \t\n;|&()<>]*")
 # $(cat <<'E' ... E): 값이 히어독 본문 그대로인 치환. 셋째 묶음이 본문이다
 _CAT = re.compile(r"\$\(\s*cat\s*<<-?\s*(['\"])([^'\"\n]+)\1[ \t]*\n((?:(?!\t*\2\n).*\n)*+)\t*\2\s*\)")
 _LINE = re.compile(r"\t*([^\n]*\n?)")
+_SINGLE = re.compile(r"'([^']*)'?")
 _PLAIN = re.compile(r"[^\\'\"$`<>]+")
 _PLAIN_IN_DOUBLE = re.compile(r"[^\\\"$`]+")
 _ANSI_PIECE = re.compile(r"[^\\]+|\\(?:x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|[0-7]{1,3}|c.|.)?", re.DOTALL)
@@ -126,6 +127,12 @@ def _drop_continuations(text: str):
 def as_bash_reads(text: str) -> str:
     """Git Bash는 읽는 글에서 CR 문자를 모두 버린다(따옴표 안에서도). Windows에서는 똑같이 뺀다."""
     return text.replace("\r", "") if STRIP_CR else text
+
+
+def _line_end(text: str, i: int) -> int:
+    """i가 든 줄이 끝나는 자리: 줄바꿈이 있는 자리나 글의 끝."""
+    end = text.find("\n", i)
+    return len(text) if end < 0 else end
 
 
 class _Scanner:
@@ -301,8 +308,7 @@ class _Scanner:
         while self.i < n:
             c = s[self.i]
             if c == "\\":
-                nxt = s[self.i + 1] if self.i + 1 < n else ""
-                self.i += 2 if (nxt and nxt in "$`\"\\\n") else 1
+                self.i += 2            # 이스케이프되지 않는 글자(\a)도 여기서는 뜻이 없어 함께 지난다
             elif c == '"':
                 end = self.i
                 self.i += 1
@@ -358,7 +364,7 @@ class _Scanner:
         subs가 목록이면(큰따옴표에 속한 자리) 명령 치환의 위치를 거기에 적는다."""
         s, n = self.s, self.n
         a = self.i
-        nxt = s[a + 1] if a + 1 < n else ""
+        nxt = s[a + 1:a + 2]
         if nxt == "(":
             if s.startswith("((", a + 1) and (a, in_dq) not in self.not_arith:
                 state = self._snapshot(subs)
@@ -373,7 +379,7 @@ class _Scanner:
             self.i = a + 2
             self._comsub()
         elif nxt == "{":
-            if a + 2 < n and s[a + 2] in " \t\n|":
+            if s.startswith((" ", "\t", "\n", "|"), a + 2):
                 self.active.append(("funsub", a))    # Bash 5.3의 ${ 명령; }: 안쪽은 셸 코드다
                 if subs is not None:
                     subs.append(a)
@@ -495,26 +501,19 @@ class _Scanner:
             c = s[j]
             if c in _HEREDOC_END:
                 break
-            if c == "\\" and j + 1 < n and s[j + 1] == "\n":
+            if s.startswith("\\\n", j):
                 j += 2                     # 줄 잇기는 구분자에 들어가지 않는다
-                continue
-            if c == "$" and j + 1 < n and s[j + 1] in "'\"":
+            elif s.startswith(("$'", '$"'), j):
                 j += 1                     # <<$'EOF', <<$"EOF": 달러는 구분자에 들어가지 않는다
-                continue
-            if c == "\\":
+            elif c == "\\":
                 quoted = True
-                if j + 1 < n:
-                    out.append(s[j + 1])
+                out.append(s[j + 1:j + 2])
                 j += 2
             elif c == "'":
                 quoted = True
-                k = s.find("'", j + 1)
-                if k < 0:
-                    out.append(s[j + 1:])
-                    j = n
-                else:
-                    out.append(s[j + 1:k])
-                    j = k + 1
+                piece = _SINGLE.match(s, j)
+                out.append(piece[1])
+                j = piece.end()
             elif c == '"':
                 quoted = True
                 k = j + 1
@@ -540,10 +539,10 @@ class _Scanner:
                 line_start = pos
                 pieces = []                # (원문 위치, 글): 역슬래시-줄바꿈으로 이어진 조각들
                 while True:                # 따옴표 없는 히어독에서 역슬래시-줄바꿈은 다음 줄과 한 줄이다
-                    eol = s.find("\n", pos)
-                    piece, start = s[pos:n if eol < 0 else eol], pos
-                    pos = n if eol < 0 else eol + 1
-                    if not quoted and eol >= 0 and (len(piece) - len(piece.rstrip("\\"))) % 2 == 1:
+                    eol = _line_end(s, pos)
+                    piece, start = s[pos:eol], pos
+                    pos = min(eol + 1, n)
+                    if not quoted and (len(piece) - len(piece.rstrip("\\"))) % 2 == 1:
                         pieces.append((start, piece[:-1]))
                         continue
                     pieces.append((start, piece))
@@ -584,7 +583,7 @@ class _Scanner:
         case_depth = 0       # 열려 있는 case ... esac의 수
         await_in = 0         # case를 읽었고 in을 기다리는 수
         cond = False         # [[ ... ]] 안인가: 그 안의 ( ) | < > 는 낱말의 일부다
-        cond_parens = 0      # [[ ... ]] 안에서 열려 있는 괄호의 수
+        cond_parens = 0      # [[ ... ]] 안에서 열려 있는 괄호의 수. 밖에서는 0이다
         ws = True            # 지금 자리가 낱말이 시작되는 자리인가(주석 판정)
         cmd = True           # 다음 낱말이 명령 자리인가(예약어 case·esac·[[ 판정)
         words: list = []     # 지금 명령의 낱말들: (시작, 끝). 리다이렉션 대상은 넣지 않는다
@@ -608,17 +607,15 @@ class _Scanner:
                 start = -1
             if words and (c in "\n;)" or c in "|&" and not self._in_redirection()):
                 self._command(words, stdin)
-                if c != "|" or "||" in s[self.i - 1:self.i + 2]:
+                if c != "|" or s.startswith("||", self.i):
                     stdin = self.stdin
                 elif s[words[0][0]:words[-1][1]] != "cat":
                     stdin = None         # 앞 명령의 출력을 받는다. cat <<'E' | bash는 히어독을 그대로 받는다
                 words = []
             if c == "\\":
-                if self.i + 1 < n and s[self.i + 1] == "\n":
-                    self.i += 2          # 줄 잇기: 낱말 상태는 그대로
-                    continue
+                if not s.startswith("\\\n", self.i):      # 줄 잇기면 낱말 상태는 그대로다
+                    ws = cmd = False
                 self.i += 2
-                ws = cmd = False
                 continue
             if c == "\n":
                 self.i += 1
@@ -649,21 +646,17 @@ class _Scanner:
                 ws = cmd = False
                 continue
             if c == "#" and ws:
-                eol = s.find("\n", self.i)
-                self.i = n if eol < 0 else eol
+                self.i = _line_end(s, self.i)
                 continue
             if cond:
                 cmd = ws and s.startswith("]]", self.i) and (self.i + 2 >= n or s[self.i + 2] in _WORD_END)
                 if cmd:
                     cond = False
-                    cond_parens = 0
-                    self.i += 2
-                else:
-                    if c == "(":
-                        cond_parens += 1
-                    elif c == ")" and cond_parens:
-                        cond_parens -= 1
-                    self.i += 1
+                elif c == "(":
+                    cond_parens += 1
+                elif c == ")" and cond_parens:
+                    cond_parens -= 1
+                self.i += 1
                 ws = False
                 continue
             if c == "(":
@@ -748,28 +741,19 @@ class _Scanner:
                     self.i = _FUNCTION_NAME.match(s, j).end()
                     ws, start = False, -1    # 이름까지 지나면 새 명령이다
                     continue
-                if cmd and word == "case":
-                    await_in += 1
-                    self.i = j
-                    ws = cmd = False
-                    continue
-                if await_in and word == "in":
-                    await_in -= 1
-                    case_depth += 1
-                    self.i = j
-                    ws = cmd = False
-                    continue
                 if cmd and case_depth and word == "esac":
                     case_depth -= 1
                     self.i = j
-                    ws = False
+                    ws = False               # cmd는 그대로다: 복합 명령 뒤의 예약어는 ; 없이도 예약어다
                     continue
-                if cmd and word == "[[":
-                    cond = True
-                    self.i = j
-                    ws = cmd = False
-                    continue
-                if "[" in word:
+                if cmd and word == "case":
+                    await_in += 1
+                elif await_in and word == "in":
+                    await_in -= 1
+                    case_depth += 1
+                elif cmd and word == "[[":
+                    cond, cond_parens = True, 0
+                elif "[" in word:
                     k = self.i
                     while s[k].isalnum() or s[k] == "_":
                         k += 1
@@ -809,7 +793,7 @@ class _Scanner:
         texts = [self._value([word])[0] for word in words]
         names = [re.split(r"[/\\]", text.removeprefix("--entrypoint="))[-1].removesuffix(".exe") for text in texts]
         k, n = 0, len(words)
-        while k < n and (texts[k] in _COMMAND_STARTERS or _ASSIGNMENT.match(texts[k])):
+        while k < n and _ASSIGNMENT.match(texts[k]):
             k += 1
         if k == n or names[k] in _PRINTERS:
             return
@@ -911,7 +895,7 @@ class _Scanner:
                     nxt = s[i + 1:i + 2]
                     if nxt == "\n":
                         i += 2
-                    elif nxt and (not double or nxt in "$`\\" or nxt == '"' and not heredoc):
+                    elif not double or nxt in "$`\\" or nxt == '"' and not heredoc:
                         put(nxt, i + 1)
                         i += 2
                     else:
@@ -921,10 +905,9 @@ class _Scanner:
                     double = not double
                     i += 1
                 elif c == "'" and not double:
-                    j = s.find("'", i + 1, end)
-                    j = end if j < 0 else j
-                    put(s[i + 1:j], i + 1)
-                    i = j + 1
+                    piece = _SINGLE.match(s, i, end)
+                    put(piece[1], i + 1)
+                    i = piece.end()
                 elif c == "$" and not double and s[i + 1:i + 2] == '"':
                     i += 1
                 elif c == "$" and not double and s[i + 1:i + 2] == "'":
@@ -1026,8 +1009,6 @@ def _skip_ssh_options(texts, k: int) -> int:
     while k < len(texts) and len(texts[k]) > 1 and texts[k][0] == "-":
         text = texts[k]
         k += 1
-        if text == "--":
-            break
         value = next((i for i, ch in enumerate(text) if ch in _SSH_VALUE_OPTIONS), -1)
         k += value == len(text) - 1                    # -p 22는 두 낱말, -p22는 한 낱말
     return k

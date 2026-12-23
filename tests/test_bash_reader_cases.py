@@ -492,6 +492,65 @@ echo '`ls`'; eval x '\`'<TAB>
 <(:) eval '`ls`'
 === option value that ends in a shell path | dead
 git -c core.pager=/bin/bash -c 'user.name=a `ls`' log
+=== comment after the here-document operator | inside the script passed to bash
+bash <<'E' # run it
+echo ¤date`
+E
+=== command after a here-string | inside the script passed to bash
+bash <<< 'echo ¤date`' && echo ok
+=== shell after the command that takes the here-document | dead
+cat <<'E'; bash
+`ls`
+E
+=== shell that runs only when the reader fails | dead
+cat <<'E' || bash
+`ls`
+E
+=== option after -s | inside the script passed to bash
+bash -s -e one two <<'E'
+echo ¤date`
+E
+=== option that a plus sign turns off | inside the script passed to bash -c
+bash +n -c 'echo ¤date`'
+=== option in a locale string | inside the script passed to bash -c
+bash $"-c" 'echo ¤date`'
+=== escaped backticks in double quotes in a here-document | inside the script passed to bash
+bash <<E
+echo "\¤date\`"
+E
+=== escaped double quotes around single quotes in a here-document | dead
+bash <<E
+echo \"'\`ls\`'\"
+E
+=== shell name to look for in the input | dead
+grep bash - <<'E'
+`ls`
+E
+=== time limit with a unit before the shell | inside the script passed to bash
+timeout 5m bash <<'E'
+echo ¤date`
+E
+=== script from an unquoted substitution | dead
+bash -c $(cat <<'E'
+echo `ls`
+E
+)
+=== last command before a closing brace without a semicolon | inside the script passed to eval
+echo ${ eval 'echo ¤date`' }
+=== case word with a quoted blank | unquoted shell code
+case a'b c' in x) echo ¤date` ;; esac
+=== function as an argument before a quoted blank | unquoted shell code
+echo function 'a b' ¤date`
+=== closing paren that opens nowhere | unquoted shell code
+echo a) ¤date`
+=== closing paren that opens nowhere in a condition | dead
+[[ a == ) ]] # `ls`
+=== quoted text for a set number of arguments | parameter expansion
+echo "${#:+'¤date`'}"
+=== caret in a subscript before a default | dead
+echo ${a[1^2]-'`ls`'}
+=== minus in a subscript before a default | dead
+echo ${a[i-1]-'`ls`'}
 """
 
 # --strict가 적는 달러 기호

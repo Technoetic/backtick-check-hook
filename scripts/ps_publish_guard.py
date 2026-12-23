@@ -65,6 +65,7 @@ DQ = '"“”„'          # PowerShell은 둥근 큰따옴표도 큰따옴표�
 SQ = "'‘’‚‛"         # 둥근 작은따옴표도 마찬가지
 MAX_LEN = 400_000    # 이보다 긴 명령은 읽지 않는다(글이 나가는 자리가 있으면 끝까지 못 읽은 것으로 보고 막는다)
 TIME_BUDGET = 3.0    # 판정에 쓰는 CPU 시간(초). 넘기면 끝까지 못 읽은 것으로 본다
+NEAR = 80            # 앞글을 되짚는 거리. 긴 글에서도 읽는 시간이 길이에 비례하게 한다
 MAX_INDIRECT = 3     # 문자열 안을 코드로 다시 읽는 깊이(iex 'iex ''...''')
 TOKEN_BREAK = " \t\r\n\f\v\u00a0;|{}()&,"   # 이 글자 뒤는 새 토큰의 첫머리다. =는 넣지 않는다(title=#42)
 # 코드 자리의 상태: 토큰 첫머리 / 낱말 안 / 인자로 쓴 $변수 안 / 문장 첫머리의 $변수·[형식] 안
@@ -95,36 +96,17 @@ class _Read:
 
 
 _EOL = re.compile(r"[\r\n]")
-_SQ_CHAR = re.compile("[" + SQ + "]")
+_SQ_BODY = re.compile("(?:[^" + SQ + "]++|[" + SQ + "]{2})*+")          # ''는 따옴표 글자다
+_DQ_MARKS = tuple(DQ)
+_COMMENT = re.compile(r"<#(?:[^#]++|#(?!>))*+(#>)?")
+_HERE_OPEN = re.compile("@([" + DQ + SQ + "])[ \t]*(?:\r\n|[\r\n])")    # 여는 표지 뒤에는 빈칸만 있고 줄이 끝난다
 _VERBATIM = re.compile("(?:[^\r\n|&" + DQ + "]|&(?!&)|[" + DQ + "][^\r\n" + DQ + "]*[" + DQ + "]?)*")
 _HERE_CLOSE = {True: re.compile("[\r\n][" + DQ + "]@"), False: re.compile("[\r\n][" + SQ + "]@")}
 
 
-def _sq_end(text, i):
-    """작은따옴표 문자열(text[i]가 여는 따옴표)의 (본문 끝, 닫는 따옴표 다음 위치). ''는 따옴표 글자다."""
-    n = len(text)
-    m = _SQ_CHAR.search(text, i + 1)
-    while m:
-        j = m.start()
-        if j + 1 < n and text[j + 1] in SQ:
-            m = _SQ_CHAR.search(text, j + 2)
-            continue
-        return j, j + 1
-    return n, n
-
-
-def _here_body(text, i):
-    """i가 @" 또는 @'의 @이면, 여는 표지 뒤에 공백만 있고 줄이 끝나는지 본다. 본문 시작 위치(아니면 -1).
-    줄바꿈은 LF·CRLF·CR 모두 된다."""
-    n = len(text)
-    j = i + 2
-    while j < n and text[j] in " \t":
-        j += 1
-    if text.startswith("\r\n", j):
-        return j + 2
-    if j < n and text[j] in "\r\n":
-        return j + 1
-    return -1
+def _before(text, pos, start=0):
+    """text[start:pos]의 끝부분."""
+    return text[max(start, pos - NEAR):pos]
 
 
 def _here_end(text, body, double):
@@ -154,23 +136,21 @@ def _read_dq(text, body, opened, read, here_end=None):
             i += 2
             continue
         if here_end is None and c in DQ:
-            if i + 1 < limit and text[i + 1] in DQ:
+            if text.startswith(_DQ_MARKS, i + 1):
                 i += 2
                 continue
             read.spans.append((seg, i + 1, "dq"))
             read.strings[slot] = (body, i, own)
             return i + 1
-        if c == "$" and text.startswith("$(", i):
-            if i > seg:
-                read.spans.append((seg, i, "dq"))
+        if c == "$" and text[i + 1:i + 2] == "(":
+            read.spans.append((seg, i, "dq"))
             i = seg = _read_code(text, i + 2, read, stop_at_paren=True)
             if i > limit:                      # 끝으로 본 표지는 $( ) 안에 든 here-string의 것이었다
                 m = _HERE_CLOSE[True].search(text, i)
                 limit, after = m.span() if m else (len(text), len(text))
             continue
         i += 1
-    if seg < after:
-        read.spans.append((seg, after, "dq"))
+    read.spans.append((seg, after, "dq"))
     read.unterminated |= limit == after
     read.strings[slot] = (body, limit, own)
     return after
@@ -202,37 +182,33 @@ def _read_code(text, i, read, stop_at_paren=False):
                 continue
             i += 1                             # 낱말 안의 #은 글자다(a#b, title=#42)
             continue
-        if c == "-" and state == START and text.startswith("--%", i) and text[i + 3:i + 4] in ("", " ", "\t", "\r", "\n"):
+        if state == START and text.startswith("--%", i) and text[i + 3:i + 4] in ("", " ", "\t", "\r", "\n"):
             end = _VERBATIM.match(text, i + 3).end()   # --% 뒤는 줄이나 파이프가 끝날 때까지 글자 그대로 넘어간다
             read.spans.append((i + 3, end, "sq"))
             i = end
             continue
-        if c == "<" and state in FRESH and text.startswith("<#", i):
-            end = text.find("#>", i + 2)
-            if end < 0:
-                read.unterminated = True
-                end = n
-            else:
-                end += 2
-            read.spans.append((i, end, "cm"))
-            i = end
+        if state in FRESH and text.startswith("<#", i):
+            comment = _COMMENT.match(text, i)
+            read.unterminated |= comment[1] is None
+            read.spans.append((i, comment.end(), "cm"))
+            i = comment.end()
             continue
-        if c == "@" and state in FRESH and i + 1 < n and (text[i + 1] in DQ or text[i + 1] in SQ):
-            body = _here_body(text, i)
-            if body >= 0:
-                double = text[i + 1] in DQ
-                body_end, after = _here_end(text, body, double)
-                if double:
-                    i = _read_dq(text, body, i, read, (body_end, after))
-                else:
-                    read.literals.append((body, body_end, False))
-                    read.spans.append((i, after, "sq"))
-                    read.unterminated |= body_end == after
-                    i = after
-                cmd_pos = False                # state는 그대로라 닫는 표지 바로 뒤의 #은 주석이다
-                continue
+        here = _HERE_OPEN.match(text, i) if state in FRESH else None
+        if here:
+            body, double = here.end(), here[1] in DQ
+            body_end, after = _here_end(text, body, double)
+            if double:
+                i = _read_dq(text, body, i, read, (body_end, after))
+            else:
+                read.literals.append((body, body_end, False))
+                read.spans.append((i, after, "sq"))
+                read.unterminated |= body_end == after
+                i = after
+            cmd_pos = False                    # state는 그대로라 닫는 표지 바로 뒤의 #은 주석이다
+            continue
         if c in SQ:                            # 낱말 안의 문자열이면 낱말이 이어지고, 토큰 첫머리면 문자열이
-            body_end, after = _sq_end(text, i)  # 토큰이라 닫는 따옴표 뒤가 다시 첫머리다. 둘 다 state 그대로
+            body_end = _SQ_BODY.match(text, i + 1).end()   # 토큰이라 닫는 따옴표 뒤가 다시 첫머리다. 둘 다 state 그대로
+            after = min(body_end + 1, n)
             read.literals.append((i + 1, body_end, True))
             read.spans.append((i, after, "sq"))
             read.unterminated |= body_end == after
@@ -256,7 +232,7 @@ def _read_code(text, i, read, stop_at_paren=False):
                 state = WORD
             cmd_pos = False
             continue
-        if c == "$" and text.startswith("$(", i):
+        if c == "$" and text[i + 1:i + 2] == "(":
             i = _read_code(text, i + 2, read, stop_at_paren=True)   # 문자열처럼 state는 그대로다
             cmd_pos = False
             continue
@@ -334,7 +310,8 @@ _ESCAPABLE = frozenset("()[]{}<>|&;,@#%=!*?^~:\\._/+" + SQ)       # 필요 없�
 _ATTACHED = frozenset("([<")                                       # 닫는 백틱에 붙여 쓰는 기호. 뒤에 글자가 와도 된다: `size`(기본 3)
 _CLOSING = _ATTACHED | frozenset(",;:!?)]}>*|./+" + SQ)            # 코드 표기의 닫는 백틱 뒤에 올 만한 기호
 # `nanoid`'s: 여는 백틱 뒤가 낱말 하나고 's로 끝난다. it`'s 같은 줄임말의 아포스트로피는 아니다
-_POSSESSIVE = re.compile(r"(?!(?:it|that|there|here|what|who|where|let|he|she|how)`)[^\s`]+`[" + SQ + r"]s(?!\w)", re.I)
+_POSSESSIVE = re.compile(BT + "[" + SQ + r"]s(?!\w)", re.I)
+_OWNER = re.compile(r"(?!(?:it|that|there|here|what|who|where|let|he|she|how)$)[^\s`]+", re.I)
 _PAIRS = frozenset(("()", "[]", "{}", "<>"))
 _SPACE = re.compile(r"\s")
 _LITERAL = re.compile(r"(?:[0abefv](?![\w./-]|``)|[nrt](?![A-Za-z_]|``))|\s|$")   # 여는 표지가 아닌 ``: 만들어 낼 스크립트의 `t나 줄 이음
@@ -353,9 +330,9 @@ def _ascii_letter(ch):
 
 def _cuts_name(text, start, p, c):
     """p의 백틱이 바로 앞 변수의 이름을 끊는지: "$name`_x", "$v`을"."""
-    tail = _VAR_TAIL.search(text, max(start, p - 80), p)
-    return tail is not None and (c in "_[" or text[tail.start() - 1] == "$"
-                                 or not _SIGIL.search(text, max(start, tail.start() - 80), tail.start()))
+    near = _before(text, p, start)
+    tail = _VAR_TAIL.search(near)
+    return tail is not None and (c in "_[" or near[:tail.start()].endswith("$") or not _SIGIL.search(near[:tail.start()]))
 
 
 def _damage(text, start, end, ticks):
@@ -400,14 +377,14 @@ def _damage(text, start, end, ticks):
         elif c and c in DQ:
             if text[p - 1:p] != "\\":                  # \`" 는 5.1에서 따옴표를 살리는 관용구다
                 if partner and len(quotes) % 2 == 0 and (_ascii_word(before) or p == inside) and (
-                        not _SPACE.search(text, max(inside, p - 80), p)):
+                        not _SPACE.search(_before(text, p, inside))):
                     swallowed.append(p)
                 quotes.append(p)
         elif c in ("n", "t"):
             if nxt in _SMALL:
                 partner, inside = "n", escaped
             if _CODE_WORD.match(text, p + 1, end) or (
-                    c == "t" and not _ascii_word(nxt) and _CONTRACTION.search(text, max(start, p - 8), p)):   # don`t
+                    c == "t" and not _ascii_word(nxt) and _CONTRACTION.search(_before(text, p, start))):   # don`t
                 hurt.append(p)
         elif c == "r":
             if _ascii_letter(nxt):                     # 홀로 선 `r 뒤의 글자: `run`, we`re
@@ -420,8 +397,8 @@ def _damage(text, start, end, ticks):
                 _cuts_name(text, start, p, c)):
             pass
         elif c in _ESCAPABLE or c == "-" and nxt == " ":       # "`- 항목"은 목록 표시를 이스케이프한 것이다
-            joined = c in _ATTACHED or c in SQ and _POSSESSIVE.match(text, inside, p + 4)
-            split = c == ";" and partner == "$" and _SPACE.search(text, max(inside, p - 80), p)   # "`$x = 1`; npm ci": 문장을 가르는 ;
+            joined = c in _ATTACHED or _POSSESSIVE.match(text, p) and _OWNER.fullmatch(_before(text, p, inside))
+            split = c == ";" and partner == "$" and _SPACE.search(_before(text, p, inside))   # "`$x = 1`; npm ci": 문장을 가르는 ;
             loose.append((p, c, "" if split else partner, before, nxt, joined))
         else:                                          # 글자·한글·공백·줄바꿈·. - / 앞: 백틱이 사라지거나 제어 문자가 된다
             hurt.append(p)
@@ -584,7 +561,7 @@ def _structure(code):
                 cur = _Stmt(pos, stack[-1][3] if stack else None, opened, word)
                 stmts.append(cur)
                 prev, fresh = "", True
-        elif word == "param" and prev == "]" and cur.head == "[":
+        elif word == "param" and cur.head == "[":
             cur.head = "param"                                # [CmdletBinding()] param(...)
         if tok == "|":
             cur.cuts.append(pos)
@@ -646,7 +623,7 @@ def _value(text, start, end, ticks):
             chars.append(_ESCAPES.get(text[i], text[i]))
         else:
             chars.append(text[i])
-            if text[i] in DQ and text[i + 1:i + 2] in tuple(DQ):
+            if text[i] in DQ and text.startswith(_DQ_MARKS, i + 1):
                 i += 1
         where.append(i)
         i += 1
@@ -719,7 +696,7 @@ class _Judge:
         """pos의 글이 sink까지 이어지는지. 화면에 쓰는 문장의 글은 이어지지 않는다. strict면 값 그대로 이어지는 글만 친다:
         다른 명령이나 메서드의 인자, 견주는 말(-match "글")은 값을 찾는 데 쓰일 뿐이다."""
         start = self.opens.get(pos, pos)
-        if strict and _COMPARED.search(self.code, max(0, start - 40), start):
+        if strict and _COMPARED.search(_before(self.code, start)):
             return False
         stmt = self.innermost(pos)
         while stmt is not None:
@@ -731,7 +708,7 @@ class _Judge:
             if not passes or stmt.names.get(len(stmt.cuts)) in _SCREEN:
                 return False
             pos = stmt.opened
-            if strict and self.code[pos:pos + 1] == "(" and not _CARRIES.search(self.code, max(0, pos - 40), pos):
+            if strict and self.code[pos:pos + 1] == "(" and not _CARRIES.search(_before(self.code, pos)):
                 return False
             stmt = stmt.parent
         return True
@@ -787,7 +764,7 @@ class _Judge:
             if name in _OUTSIDE and self.code[opened] == "{" and self.code[opened - 1:opened] != "@":
                 piped = owner.head == "switch" or bool(owner.cuts) and owner.cuts[0] < opened
                 binds = owner.head in _DEFINES or (piped if name in _ITEM else not owner.control)
-                if name in _ITEM and _EACH.search(self.code, max(0, owner.opened - 20), max(0, owner.opened)):
+                if name in _ITEM and _EACH.search(_before(self.code, max(0, owner.opened))):
                     owner, opened, binds = owner.parent, owner.opened, True
             if binds:
                 key = owner.name or opened, name in _ITEM
