@@ -177,7 +177,7 @@ echo plain
 | Antigravity | 1.6.2 | `agy plugin validate --strict` on Windows | No error or warning about the registration. Not tried in a real conversation |
 | Codex app | | | Not tried |
 
-`tools/live_check.py` runs the installed CLI in a temporary profile while a scripted model on the same PC requests tool calls. Marker files show that a blocked command does not run and an allowed one does. No host was run on Linux or macOS. The automatic tests cover Windows with Python 3.11 to 3.15, two code pages, PowerShell 5.1 and 7 and Git Bash, and Ubuntu and macOS with Python 3.11 and 3.15. macOS uses its own Bash 3.2.
+`tools/live_check.py` runs the installed CLI in a temporary profile while a scripted model on the same PC requests tool calls. Each command prints a number that only the shell can compute, so a command that is merely quoted never counts as run. No host was run on Linux or macOS. The automatic tests cover Windows with Python 3.11 to 3.15, two code pages, PowerShell 5.1 and 7 and Git Bash, and Ubuntu and macOS with Python 3.11 and 3.15. macOS uses its own Bash 3.2.
 
 ## Response times
 

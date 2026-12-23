@@ -171,7 +171,7 @@ echo plain
 | Antigravity | 1.6.2 | `agy plugin validate --strict`, Windows | 등록 형식에 오류와 경고가 없음. 실제 대화에서는 확인하지 않음 |
 | Codex 앱 | | | 확인하지 않음 |
 
-`tools/live_check.py`는 설치된 CLI를 임시 프로필에서 실행하고, 이 PC에서 도는 모의 모델이 도구 호출을 보내게 한다. 막힌 명령은 실행되지 않고 통과한 명령은 실행되는지 표식 파일로 확인한다. Linux와 macOS에서는 호스트를 실제로 돌려 보지 않았다.
+`tools/live_check.py`는 설치된 CLI를 임시 프로필에서 실행하고, 이 PC에서 도는 모의 모델이 도구 호출을 보내게 한다. 명령이 실행됐는지는 셸이 계산해야만 나오는 숫자가 결과에 있는지로 가린다. Linux와 macOS에서는 호스트를 실제로 돌려 보지 않았다.
 
 ## 응답 시간
 
