@@ -293,6 +293,14 @@ class PolicyTests(unittest.TestCase):
                 self.assertLess(time.perf_counter() - started, 0.3 + timing_limit(0.5))
                 self.assertTrue(found)
 
+    def test_the_clock_is_read_before_each_further_reading(self):
+        """시계는 글을 한 번 더 읽기 직전에 읽는다. 줄면 시간이 다 돼도 멈추지 않는 자리가 생기고, 늘면 필요 없는 읽기가 늘어난 것이다."""
+        for command, times in (("echo a; bash -c 'echo b'; echo '`x`'", 1), ("bash -c 'echo `date`'", 4),
+                               ("cat <<A <<A\nx `a`\nA\nx `a`\nA", 3)):
+            with self.subTest(command=command), mock.patch.object(g._Scanner, "_check_clock") as check:
+                g.find_violations(command)
+                self.assertEqual(check.call_count, times)
+
     def test_running_out_of_time_does_not_raise(self):
         saved = g.TIME_BUDGET
         g.TIME_BUDGET = -1.0       # 시작하자마자 시간이 다 된 것으로 친다
@@ -430,7 +438,7 @@ class NestedScriptTests(unittest.TestCase):
                       "docker run --rm -i lint:stable -s bash -", "docker run --rm -i --entrypoint bash img /app/run.sh", "docker exec -i web grep bash",
                       "docker exec -i web tee /usr/local/bin/sh", "docker run -i --entrypoint tee img /etc/bash", "docker exec -i -w bash app cat",
                       "docker ps bash", "docker run -i bash cat", "docker run -i bash x.sh", "kubectl exec -i pod -c bash -- cat", "chroot /mnt tee /etc/bash", "ssh $HOST cat", "ssh $OPTS user@host cat",
-                      "source x.sh", ". ./sh"):
+                      "source x.sh", ". ./sh", "cat /dev/stdin", "tee /usr/local/bin/bash -a", "docker run -i --user=me img tee /etc/bash"):
             for form in forms:
                 with self.subTest(words=words, form=form):
                     self.assertEqual(g.find_violations(form % words), [])
@@ -438,7 +446,8 @@ class NestedScriptTests(unittest.TestCase):
                       "docker run --rm --entrypoint sh -v a:b img x.sh -c 'a `date`'"):
             with self.subTest(words=words):
                 self.assertEqual(g.find_violations(words), [])
-        for words in ("su -s /bin/bash -c 'echo `date`' app", "docker run --entrypoint sh -v a:b img -c 'echo `date`'"):
+        for words in ("su -s /bin/bash -c 'echo `date`' app", "docker run --entrypoint sh -v a:b img -c 'echo `date`'",
+                      "docker run -e A=--entrypoint img sh -c 'echo `date`'"):
             with self.subTest(words=words):
                 self.assertTrue(g.find_violations(words))
         for words in ("bash 3", "bash | cat ", "bash; cat ", "cat <<<x | bash; cat "):      # 다른 파일 번호, 다른 명령의 히어독
@@ -1299,6 +1308,14 @@ E
 bash <<E
 echo '$w "\`mark\`"'
 E
+=== unquoted here-document that starts with a quote, read by a shell | dead
+bash <<E
+'echo' '\`mark\`'
+E
+=== hash after empty quotes in an unquoted here-document read by a shell | ran
+bash <<E
+echo ''#\`mark\`
+E
 === here-string read by a shell | ran
 bash <<< 'echo `mark`'
 === here-string read by a shell, protected | dead
@@ -1418,6 +1435,8 @@ case a in (a) ssh host 'echo `mark`';; esac
 case b in (a) :;; (b) case c in (c) eval 'echo `mark`';; esac;; esac
 === behind docker run with an entry point | ran
 docker run --rm --entrypoint sh img -c 'echo `mark`'
+=== behind docker run, a variable whose value names the entry point option | ran
+docker run -e A=--entrypoint img sh -c 'echo `mark`'
 === behind docker exec, another shell | ran
 docker exec app ash -c 'echo `mark`'
 '''
