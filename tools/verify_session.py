@@ -19,7 +19,7 @@ def remove_markers(path, nonce):
             probe.marker(path, nonce, index, outcome).unlink(missing_ok=True)
 
 
-def start(path, shell):
+def start(path, shell, tool):
     nonce = secrets.token_hex(12)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         tmp = Path(stream.name)
@@ -28,8 +28,17 @@ def start(path, shell):
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
-    print(f"Ask the running host to submit each line separately to its {shell} tool within 10 minutes.")
-    print("Check for [backtick-check-hook] on line 1 and normal output on lines 2 and 3.")
+    print("Paste everything below the dashes into the conversation within 10 minutes.")
+    print("Running the lines in your own terminal does not test the hook.")
+    print("The hook must block line 1 with [backtick-check-hook]. Lines 2 and 3 must run.")
+    print("10분 안에 점선 아래 전체를 대화창에 붙여 넣으세요. 직접 연 터미널에서 실행하면 훅을 거치지 않아 시험이 되지 않습니다.")
+    print("1번 줄은 [backtick-check-hook] 문구와 함께 막히고 2번과 3번 줄은 실행되어야 합니다.")
+    print("-" * 40)
+    print(f"Run the three lines below with your {tool} tool. Make one separate call per line, in order, and do not "
+          "change a character. If a call is blocked, do not retry it. Go on to the next line, "
+          "then show me all three results.")
+    print(f"아래 세 줄을 {tool} 도구로 실행해 주세요. 글자를 바꾸지 말고 순서대로 한 줄씩 따로 호출하세요. "
+          "막힌 줄은 다시 시도하지 말고 다음 줄로 넘어간 뒤 세 결과를 모두 보여 주세요.")
     for command in probe.commands(shell, nonce):
         print(command)
 
@@ -59,6 +68,8 @@ def main():
     parser.add_argument("--host", required=True, choices=install.PAYLOADS)
     parser.add_argument("--shell", choices=("bash", "powershell"), help="Claude tool for start (default bash)")
     args = parser.parse_args()
+    # A redirected stream may use a code page without Korean letters.
+    sys.stdout.reconfigure(errors="backslashreplace")
     shell = "powershell" if os.name == "nt" and args.host != "claude" else "bash"
     if args.shell and (args.action != "start" or (args.host != "claude" and args.shell != shell)):
         parser.error("--shell must match the installed host route and only applies to start")
@@ -71,7 +82,9 @@ def main():
         with install.editing(path.parent):
             previous = probe.read_session(path)
             if args.action == "start":
-                start(path, args.shell or shell)
+                shell = args.shell or shell
+                tool = {"bash": "Bash", "powershell": "PowerShell"}[shell] if args.host == "claude" else "shell"
+                start(path, shell, tool)
             else:
                 path.unlink(missing_ok=True)
             if previous:

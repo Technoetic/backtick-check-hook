@@ -17,7 +17,7 @@ class VerifySessionTests(unittest.TestCase):
         self.flag = probe["flag"](self.directory, "codex")
 
     def cli(self, action, *args, host="codex", code=0):
-        proc = self.h.run([sys.executable, "-I", "-B", str(REPO / "tools/verify_session.py"),
+        proc = self.h.run([sys.executable, "-I", "-X", "utf8", "-B", str(REPO / "tools/verify_session.py"),
                            action, "--host", host, *args])
         self.assertEqual(proc.returncode, code, (proc.stdout, proc.stderr))
         return proc.stdout.decode("utf-8")
@@ -31,6 +31,29 @@ class VerifySessionTests(unittest.TestCase):
                     result = self.h.run([sys.executable, "-I", "-B", str(REPO / "scripts" / guard),
                                          "--raw", "--block-code=42"], data=line.encode())
                     self.assertEqual(result.returncode, code, result.stderr)
+
+    def test_start_prints_a_request_that_can_be_pasted_as_it_is(self):
+        routes = [("claude", ("--shell", "bash"), "Bash"), ("claude", ("--shell", "powershell"), "PowerShell"),
+                  ("claude", (), "Bash"), ("codex", (), "shell")]
+        for host, args, tool in routes:
+            with self.subTest(host=host, args=args):
+                advice, request = self.cli("start", *args, host=host).split("-" * 40)
+                self.assertIn("in your own terminal does not test the hook", advice)
+                self.assertIn("터미널에서 실행하면 훅을 거치지 않아", advice)
+                english, korean, *lines = request.strip().splitlines()
+                self.assertIn(f"with your {tool} tool", english)
+                self.assertIn(f"{tool} 도구로", korean)
+                flag = probe["flag"](self.h.configs[host].parent, host)
+                nonce, shell, _ = probe["read_session"](flag)
+                self.assertEqual(tuple(lines), probe["commands"](shell, nonce))
+                # The adapter recognizes the exact lines only, so the text around them must not hold a probe.
+                self.assertNotIn(probe["PREFIX"], advice + english + korean)
+
+    def test_start_survives_a_code_page_without_korean(self):
+        proc = self.h.run([sys.executable, "-B", str(REPO / "tools/verify_session.py"), "start", "--host", "codex"],
+                          env={**self.h.env, "PYTHONIOENCODING": "ascii", "PYTHONUTF8": "0"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(len(proc.stdout.splitlines()), 11)
 
     def test_installed_observations_are_separate_from_statistics_and_receipts(self):
         self.h.install("codex")

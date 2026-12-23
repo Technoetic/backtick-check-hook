@@ -32,13 +32,15 @@ jobs:
       - name: Run the isolated suite
         run: python -X utf8 -B tools/test_windows.py ${{ matrix.codepage }}
   posix:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     env:
       BACKTICK_TIMING_SCALE: "3"
     strategy:
       fail-fast: false
       matrix:
+        # macOS runs the hooks with its own Bash 3.2.
+        os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.15"]
     steps:
       # actions/checkout v7.0.1 (Node 24)
@@ -58,6 +60,32 @@ jobs:
           export HOME
           export CODEX_HOME="$HOME/.codex" CLAUDE_CONFIG_DIR="$HOME/.claude"
           python -I -X utf8 -B -m unittest discover -s tests -v
+  upgrade:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        release: [v0.2.0, v0.3.0]
+    steps:
+      # actions/checkout v7.0.1 (Node 24)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # actions/setup-python v7.1.0 (Node 24)
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Upgrade the older release, go back and uninstall
+        shell: bash
+        run: |
+          old="$(mktemp -d)"
+          git -c core.autocrlf=false archive --format=tar "$RELEASE" | tar -xf - -C "$old"
+          python -I -X utf8 -B tools/check_upgrade.py "$old"
+        env:
+          RELEASE: ${{ matrix.release }}
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 5
