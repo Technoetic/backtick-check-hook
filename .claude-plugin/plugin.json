@@ -1,7 +1,7 @@
 {
   "name": "backtick-check-hook",
-  "version": "0.3.0",
-  "description": "Check shell commands for backtick substitutions and publishing escapes before execution.",
+  "version": "0.4.0",
+  "description": "Blocks shell commands in which a backtick would run a command or damage text, before they run.",
   "license": "MIT",
   "author": {
     "name": "Technoetic"

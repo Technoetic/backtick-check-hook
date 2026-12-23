@@ -85,9 +85,10 @@ jobs:
           git -c core.autocrlf=false archive --format=tar "$RELEASE" | tar -xf - -C "$old"
           python -I -X utf8 -B tools/check_upgrade.py "$old"
           # The README quotes these medians. Both versions take turns on the same machine.
-          python -I -X utf8 -B tools/benchmark.py --baseline "$old"
+          python -I -X utf8 -B tools/benchmark.py --baseline "$old" --runs "$RUNS"
         env:
           RELEASE: ${{ matrix.release }}
+          RUNS: ${{ matrix.release == 'v0.3.0' && 15 || 7 }}
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 5
