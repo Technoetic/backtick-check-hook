@@ -549,7 +549,7 @@ def _structure(code):
             continue
         word = tok.lower()
         if cur is None:
-            if last is not None and (tok == "|" or word in _REOPEN and not last.control):
+            if last is not None and (tok == "|" or word in _REOPEN):
                 cur, fresh, last.end = last, False, None      # 다음 줄의 |나 else는 앞 문장을 잇는다
             else:
                 cur = _Stmt(pos, stack[-1][3] if stack else None, opened, word)
@@ -797,8 +797,8 @@ class _Judge:
         if self._everywhere is None:
             self._everywhere = []
             for p in self.hurt:
-                stmt = self.innermost(p)
-                if stmt is None or stmt.cuts or stmt.parent or not (stmt.head in _CONSOLE or stmt.head[:1] == _STR):
+                stmt = self.innermost(p + 1)                 # 코드 보기에서 문장은 백틱 다음 글자에서 시작한다
+                if stmt.cuts or stmt.parent or not (stmt.head in _CONSOLE or stmt.head[:1] == _STR):
                     self._everywhere.append(p)
         return self._everywhere
 

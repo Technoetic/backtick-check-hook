@@ -67,7 +67,7 @@ EVIDENCE = (
     "¤¨¤text¬n", "¤¨¤rust¬n", "¤¨¬nim¬n", "job:¬¨t¬$name¬¨n", "copy ¬¨\n  to ¬¨n", "a ¬¨ b ¬¨n",
     "¬¨a¬¨, ¬¨n¬¨ now", "use ¬¨x¤¨n and ¬¨y¤¨n", "¬nuse this:¬n¬¨next¬¨ b", "¬nuse the mark x¬¨.", "¬nuclear ¬$x test¤¨next",
     "¬¨¬¨¬¨¬¨n next", "¬¨¬¨¬¨bash¬nmake¬n¬¨¬¨¬¨¬nThat",
-    "¬¨t = 1¬¨, then ¬¨n¬¨ now", "¬nmake¬n¬¨¬¨¬¨¬n¬nuse ¬¨x¤¨n", "¤¨¬ts¬n",
+    "¬¨t = 1¬¨, then ¬¨n¬¨ now", "¬¨¬¨¬¨¬n¬¨x¤¨n", "¬nuclear ¤x¤¨next", "¤¨¬ts¬n",
     # `$
     "costs ¬$5", "¬$HOME is", "use ¬$HOME¤ here", "set ¬$A¤, ¬$B¤, now",
     # 이스케이프뿐인 글은 일부러 쓴 구분자다
@@ -260,6 +260,7 @@ BLOCK = {
     "variable-subexpression": "$($n = \"use ¤x¤ here\"; gh release create v1 --notes $n)",
     "variable-set-variable": "Set-Variable n \"use ¤x¤ here\"; gh release create v1 --notes $n",
     "variable-set-by-pipe": "\"use ¤x¤ here\" | Set-Variable n; gh release create v1 --notes $n",
+    "variable-set-before-a-bare-word": "¤build; Set-Variable n $x; gh pr comment 1 -b $n",
     "variable-set-in-a-block": "Set-Variable n $(if ($a) { \"use ¤x¤ here\" }); gh release create v1 --notes $n",
     "variable-out-variable": "Get-Item a -OutVariable n; $m = \"use ¤x¤ here\"; gh release create v1 --notes $n",
     "variable-matches": "if (\"use ¤x¤ here\" -match \"(.*)\") { gh release create v1 --notes $Matches[1] }",
@@ -280,7 +281,7 @@ BLOCK = {
     "script-block-args": "& { $m = $args[0]; gh release create v1 --notes $m } \"use ¤x¤ here\"",
     "script-block-args-by-pipe": "& { $args[0] | gh pr comment 1 -F - } \"use ¤x¤ here\"",
     "script-block-args-in-parentheses": "& { gh release create v1 --notes ($args[0]) } \"use ¤x¤ here\"",
-    "script-block-args-in-a-hash-value": "& { $h = @{ a = gh pr comment 1 -b $args[0] } } \"use ¤x¤ here\"",
+    "script-block-args-in-a-hash-value": "& { Write-Output @{ a = gh pr comment 1 -b $args[0] } } \"use ¤x¤ here\"",
     "script-block-args-through-two-blocks": "& { & { gh pr comment 1 -b $args[0] } $args[0] } \"use ¤x¤ here\"",
     "script-block-that-calls-itself": "$f = { gh pr comment 1 -b $args[0]; & $f $args[1] }; & $f 'a' \"use ¤x¤ here\"",
     "script-block-param": "& { param($m) gh release create v1 --notes $m } \"use ¤x¤ here\"",
@@ -436,6 +437,7 @@ ALLOW = {
     "unrelated-variable": "$o = \"use ¬x¬ now\"; $n = \"clean\"; gh release create v1 --notes $n",
     "unrelated-dynamic-variable": "Set-Variable z 1; $o = \"use ¬x¬ now\"; $n = 'ok'; gh pr comment 1 -b $n; gh pr comment 1 -b $env:A",
     "unrelated-condition": "if (!$t[0].StartsWith(\"2¬x¬ \")) { throw 'x' }; git commit -m 'note' -- $t",
+    "unrelated-condition-on-the-variable": "if ($n -eq \"use ¬x¬ now\") { gh pr comment 1 -b $n }",
     "unrelated-block-on-the-same-line": "if ($a) { \"use ¬x¬ now\" } git status",
     "unrelated-if-body": "'a' | ForEach-Object { if ($a) { \"use ¬x¬ now\" } else { gh pr comment 1 -b $_ } }",
     "unrelated-index": "$h[\"use ¬x¬ now\"]=git status",
@@ -619,7 +621,7 @@ class DecisionTests(unittest.TestCase):
 
     def test_commands_powershell_cannot_read_are_still_judged(self):
         """PowerShell이 실행하지 않는 글이다. 오류 없이 판정이 나오고, 끝나지 않은 글로 잘못 읽지 않으면 된다."""
-        for marked in ("git apply < a.patch; git commit -m \"a ¬n b\"", "git commit -m \"a ¬n b\" @'x'", "git status }\n\"use ¬x¬ now\"",
+        for marked in ("git commit -m \"a ¬n b\" < a.txt", "= \"use ¬x¬ now\" git", "git commit -m \"a ¬n b\" @'x'", "git status }\n\"use ¬x¬ now\"",
                        "function Send; git commit -m \"a¬nb\"", "=a:¬x", "&¬;|&\"\"", "&¬&\x01x"):
             with self.subTest(command=marked):
                 self.assertIsNone(g.find_problem(text_of(marked)))
@@ -833,6 +835,12 @@ class MainTests(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(g._block_code(list(args)), code)
 
+    def test_arguments_come_from_the_command_line_by_default(self):
+        stdin = mock.Mock(buffer=io.BytesIO(_cases(BLOCK)["pr-body"].encode()))
+        with mock.patch.object(g.sys, "stdin", stdin), mock.patch.object(g.sys, "stderr", mock.Mock(buffer=io.BytesIO())), \
+                mock.patch.object(g.sys, "argv", ["--block-code=7", "--raw", "--block-code=42"]):
+            self.assertEqual(g.main(), 42)
+
     def test_other_tools_and_bad_input_pass(self):
         command = _cases(BLOCK)["dq-notes"]
         for payload in (_payload("Bash", command), b"{not json", b"", b"[]", b"5", json.dumps({"tool_name": "PowerShell"}).encode(),
@@ -840,6 +848,7 @@ class MainTests(unittest.TestCase):
                         _payload("PowerShell", 5), json.dumps({"tool_input": {"command": command}}).encode()):
             with self.subTest(payload=payload[:40]):
                 self.assertEqual(_main(payload, "--block-code=42"), (0, ""))
+                self.assertEqual(_main(payload, "--adapter-check")[0], int(payload in (b"{not json", b"")))
         self.assertEqual(_main(b"", "--raw", "--adapter-check"), (0, ""))
         self.assertEqual(_main(b"{not json", "--adapter-check")[0], 1)
 
