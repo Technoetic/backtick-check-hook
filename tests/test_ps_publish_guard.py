@@ -76,13 +76,23 @@ EVIDENCE = (
     "costs ¬$5", "¬$HOME is", "use ¬$HOME¤ here", "set ¬$A¤, ¬$B¤, now",
     # 이스케이프뿐인 글은 일부러 쓴 구분자다
     "¬f", "¬a¬b", "¬0", "x¤f",
-    # NUL 구분자, ANSI 색
+    # NUL 구분자와 코드 표기 `0`, ANSI 색
+    "returns ¬0¤, as before", "Exit code ¬0¤: success", "값은 ¬0.5¤, 다음", "값은 ¬0¤(성공)이다", "¬0¤/¤1¤ 가운데", "a¬0 b¬0", "a¬0¬nb",
     "a¬0 b", "¬e[31mred¬e[0m", "¬e]0;title",
     "이름¬0값", "see ¤x¤ [link]",
     # 변수 이름을 끊는 백틱
     "$name¬_x", "$major¬.$minor", "$a¬-$b", "$w¬x$h", "$v¬2", "$count¬개", "$a¬: b", "$a¬[0]", "$a¬(b)", "$env:NAME¬_x", "¬nTotal $count¬개", "¬nTotal $x¬.",
     "$name¤build", "$name¤a", "$name¤0a", "¬$name¤을 봅니다", "¬nano $x¤. End", "$count ¤개",
     "$name¤→ next",
+    # 여는 백틱으로 시작한 낱말이 변수로 끝나면 그 뒤는 닫는 백틱이다
+    "Fix ¤#$n¤: crash", "¤@$user¤: please", "Run ¤./$script¤: it builds", "¤.\\$script¤을 실행", "¬$HOME/$dir¤에 저장", "¤~/$dir¤: created",
+    "¤*.$ext¤을 지움", "¬#$n¬:x", "(x¬.$name¬: y)", "¬n$name¬: x", "¬t$name¬을", "¬$$name¬_count = 1", "값 ¬$$price¬원",
+    "¬$env:$name¬_dir = 1", "¬$script:$name¬[0] = 1",
+    # 닫는 백틱이 닫는 따옴표를 삼켜 다음 줄의 따옴표까지 한 글이 된 것. 짝이 맞는 `"는 아니다
+    "set ¬$HOME¤\" >> a.md\necho ", "use ¬tsup¤\" >> a.md\necho ", "exit ¬0¤\" >> a.md\necho ", "a ¬\"b¬\" ¬$HOME¤\" x",
+    "¬$x = ¬\"abc¬\"", "say ¬\"hi¬\" to ¬\"¬$name¬\"", "¬$env:X=¬\"a¬\"", "5¬\" pipe", "¬$HOME¬\" and ¬\"x", "¬$x is ¬\" now",
+    # 만들어 낼 스크립트에서 문장을 가르는 ;
+    "¬$x = 'a'¬; npm ci", "¬$a = 1¬; ¬$b = 2", "set ¬$HOME¤; then", "set ¬$env:PATH = 'x'¤, then",
     # 결과가 같은 군더더기 이스케이프
     "issue ¬#12", "a¬, b¬, c", "¬[x¬]", "¬(a¬) ¬[b¬]", "¬{¬(a¬)¬}", "¬@¬{ a = 1 ¬}", "50¬% off", "it¬'s", "¬- one¬n¬- two", "C:¬\\x",
     "¤@types¤, b", "¤(x¤, y", "¤#id¤ and ¤! y", "¬nano¤, vim", "¬nano¤) x", "¬<b¬> ¬, ¬#x",
@@ -362,6 +372,15 @@ BLOCK = {
     "at-quote-inside-word-of-a-called-variable": "& $ghExe api x -f a=@\"\nb\" -f c=\"use ¤x¤ now\"",
     "hash-after-a-colon-inside-word": "gh issue create --label kind:#1 --body \"use ¤x¤ now\"",
     "hash-after-a-double-dash-flag": "gh issue create --label:#1 --body \"use ¤x¤ now\"",
+    # 같은 줄에서 특성 뒤에 온 param, 메서드로 돌린 블록의 $_
+    "param-after-an-attribute": "function New-Note { [CmdletBinding()] param([string]$Body) gh issue create -t t -b $Body }\nNew-Note \"run ¤x¤ now\"",
+    "param-after-attributes-with-arguments": "function N { [CmdletBinding(DefaultParameterSetName = 'x')][OutputType([string])] param($Text)"
+                                             " $Text | Set-Content a.md }\nN \"run ¤x¤ now\"",
+    "for-each-method": "$items = @(\"run ¤x¤ now\", 'b'); $items.ForEach({ gh issue create -t t -b $_ })",
+    "for-each-method-after-where-method": "$items = @(\"run ¤x¤ now\", 'b'); $items.Where({ $_ }).ForEach({ if ($_) { gh issue create -t t -b $_ } })",
+    "where-method": "@(\"run ¤x¤ now\", 'b').Where({ git log --grep $_ })",
+    "two-lines-whose-quotes-pair-up": "echo \"set ¬$HOME¤\" >> a.md\necho \"set ¬$PATH¬\" >> a.md",
+    "two-comments-whose-quotes-pair-up": "gh pr comment 1 --body \"set ¬$HOME¤\"\ngh pr comment 2 --body \"set ¬$HOME¬\"",
 }
 
 ALLOW = {
@@ -524,6 +543,10 @@ ALLOW = {
     "comment-after-block-comment": "echo $a <#c#># it's ¬x¬\ngit commit -m 'a'",
     "comment-after-member": "$v.Length# it's ¬x¬\ngit commit -m 'a'",
     "curly-double-here-closer": "$n = @\"\nplain\n”@\ngh release edit v1 --notes 'use ¬y¬' --title $n",
+    "param-after-an-attribute-for-the-screen": "function N { [CmdletBinding()] param($Text, $File) Write-Host $Text; git add $File }\n"
+                                               "Write-Host \"run ¬x¬ now\"\nN x a.md",
+    "for-each-method-on-other-items": "$items = @('a', 'b')\nWrite-Host \"run ¬x¬ now\"\n$items.ForEach({ gh issue create -t t -b $_ })",
+    "split-on-nul": "git ls-files -z | ForEach-Object { $_ -split \"¬0\" } | Set-Content a.txt",
 }
 
 UNTERMINATED = {
@@ -576,8 +599,14 @@ class DecisionTests(unittest.TestCase):
                                           ("$m = [string]::Format(\"", "\", $x); gh pr comment 1 -b $m", True),
                                           ("[void]$m.AppendLine(\"", "\"); gh pr comment 1 -b $m", True),
                                           ("function Get-M { \"", "\" }; gh pr comment 1 -b (Get-M)", True),
+                                          ("$m = \"", "\" | Out-String; gh pr comment 1 -b $m", True),
+                                          ("$m = \"", "\" | Where-Object { $_ } | Select-Object -First 1; gh pr comment 1 -b $m", True),
+                                          ("$m = @{ a = \"", "\" } | ConvertTo-Json; gh api x -f a=$m", True),
                                           ("function Send($m) { gh pr comment 1 -b $m }; Send \"", "\"", True),
-                                          # 값을 찾거나 견주는 데 쓰일 뿐인 글
+                                          # 값을 찾거나 견주거나, 다른 결과를 얻는 데 쓰일 뿐인 글
+                                          ("$m = (\"", "\" | Invoke-RestMethod $u -Method Post).number; gh issue view $m", False),
+                                          ("$m = \"", "\" | ConvertFrom-Json | Select-Object -First 1; gh issue view $m", False),
+                                          ("$m = \"", "\" | Select-String x; gh pr comment 1 -b $m", False),
                                           ("$m = Select-String \"", "\" a.txt; gh pr comment 1 -b $m", False),
                                           ("$m = $x -replace \"", "\"; gh pr comment 1 -b $m", False),
                                           ("$m = $x.IndexOf(\"", "\"); gh pr comment 1 -b $m", False),
@@ -647,7 +676,9 @@ class DecisionTests(unittest.TestCase):
     def test_first_place_is_reported(self):
         for command, sink in ((BLOCK["dq-notes"], "gh release create v1"), (BLOCK["redirect"], "> a.md"),
                               (BLOCK["full-path"], "C:\\Program Files\\GitHub CLI\\gh.exe"), (BLOCK["set-content"], "Set-Content notes.md"),
-                              ("git add a; Set-Content a.md \"b ¤x¤ c\"; git commit -m \"d ¬y¬ e\"", "Set-Content a.md")):
+                              ("git add a; Set-Content a.md \"b ¤x¤ c\"; git commit -m \"d ¬y¬ e\"", "Set-Content a.md"),
+                              # 깨진 글이 든 옵션이 아닐 수 있으니 옵션은 적지 않는다
+                              ("gh pr create --title t --body \"run ¤x¤ now\"", "gh pr create"), (BLOCK["pr-body"], "gh pr create")):
             with self.subTest(command=command):
                 self.assertEqual(g.find_problem(text_of(command)).sink, sink)
 
@@ -676,7 +707,7 @@ class MessageTests(unittest.TestCase):
 
     def test_names_the_place_the_change_and_the_fix(self):
         message = self.message("echo 1\r\ngit add -A\rgh pr create --title t --body \"Run ¤npm test¤ now\"")
-        for part in ("[backtick-check-hook] [ps-publish-guard] Blocked: ", "글이 나가는 곳: gh pr create --title\n",
+        for part in ("[backtick-check-hook] [ps-publish-guard] Blocked: ", "글이 나가는 곳: gh pr create\n",
                      "백틱 위치(줄:칸): 3:36, 3:45\n", "쓴 글: Run `npm test` now\n", "들어가는 글: Run ⏎pm test now\n",
                      "--body-file", "--notes-file", "git commit -F", "작은따옴표", "file-writing tool"):
             with self.subTest(part=part):

@@ -27,11 +27,13 @@ PowerShell은 큰따옴표와 @"..."@ 안의 백틱을 이스케이프로 읽는
   - 보지 않는 곳: .ps1 파일 안의 명령, Bash 도구에서 띄운 PowerShell, -EncodedCommand, bash -c '...'에 작은따옴표로 넘긴 글,
     gh·git·파일이 아닌 곳으로 가는 글(Invoke-RestMethod, curl.exe, 다른 프로그램의 인자), Set-Alias로 지은 다른 이름
   - 놓치는 꼴: 닫는 백틱이 없고 낱말 목록에도 없는 `n…·`t…은 줄바꿈·탭으로 본다. `n이라는 표기 자체를 설명하는 글도 그렇다.
-    `tokio $v`을 처럼 목록에 없는 `n…·`t… 낱말이 $변수로 끝나고 한글·괄호가 붙은 것, Add-Member로 넣은 글.
+    `tokio $v`을 처럼 목록에 없는 `n…·`t… 낱말이 $변수로 끝나고 한글·괄호가 붙은 것, `$HOME``n처럼 `$로 연 표기에 `n을 붙인 것,
+    다른 글에 끼운 "`"$name`"". Add-Member로 넣은 글, 클래스 메서드에 넘긴 글, & $이름으로 부른 함수, 변수에 담은 블록을
+    ForEach-Object에 넘긴 것.
     식 가운데의 값에 붙여 쓴 #(5# 주석, 2>&1# 주석, ${a}# 주석)은 주석인데 글자로 읽는다
   - 지나치게 막는 꼴: PowerShell 7에서는 멀쩡한 gh·git 인자의 `"와 `u{1F680}(어느 PowerShell이 돌지 알 수 없다),
     보내기 전에 바른 글로 덮어쓴 변수, 검색어·조건·요청 본문에 쓴 깨진 글(그 결과가 나가면 막는다), 같은 함수에 다른 인자로 넘긴
-    깨진 글, 줄바꿈·탭 뒤의 글이 우연히 코드 낱말이 되는 것(`numbers, `tar)
+    깨진 글, 줄바꿈·탭 뒤의 글이 우연히 코드 낱말이 되는 것(`tags, `tar), 검색하는 함수에 넘긴 `", "글"+@'처럼 연산자에 붙은 히어스트링
 
 주석과 히어스트링을 읽는 법
   #과 <#은 토큰이 시작하는 자리에서만 주석을 연다. 명령 첫머리, 공백(NBSP·폼 피드·세로 탭 포함)과 줄바꿈 뒤,
@@ -326,12 +328,15 @@ _CODE_WORD = re.compile("(?:" + "|".join("""
     """.split()) + ")(?![a-z0-9]|" + BT + "t)")        # 뒤에 `t가 오면 탭으로 나눈 표(`text`tsize)로 보고 뺀다
 _CONTRACTION = re.compile(r"(?i)(?<![a-z])(?:do|does|did|is|are|was|were|has|have|had|ca|wo|could|should|would|must|need|might)n$")
 _VAR_TAIL = re.compile(r"(?<!" + BT + r")\$(?:\{[^{}\r\n]*\}|(?:\w+:)?\w+)$")      # "$name`_x", "$v`을": 백틱으로 변수 이름을 끊는 관용구
+# 그 변수가 여는 백틱으로 시작한 낱말의 끝이면 닫는 백틱이다: `./$script`: `$HOME/$dir`에. `$$name은 $ 글자를 쓴 것이다
+_SIGIL = re.compile(r"(?<![\w)\]}])" + BT + r"[$#@./~\\*%][^\s`]*$")
 _ESCAPABLE = frozenset("()[]{}<>|&;,@#%=!*?^~:\\._/+" + SQ)       # 필요 없는데도 이스케이프하곤 하는 기호. 결과는 같다
 _ATTACHED = frozenset("([<")                                       # 닫는 백틱에 붙여 쓰는 기호. 뒤에 글자가 와도 된다: `size`(기본 3)
 _CLOSING = _ATTACHED | frozenset(",;:!?)]}>*|./+" + SQ)            # 코드 표기의 닫는 백틱 뒤에 올 만한 기호
 # `nanoid`'s: 여는 백틱 뒤가 낱말 하나고 's로 끝난다. it`'s 같은 줄임말의 아포스트로피는 아니다
 _POSSESSIVE = re.compile(r"(?!(?:it|that|there|here|what|who|where|let|he|she|how)`)[^\s`]+`[" + SQ + r"]s(?!\w)", re.I)
 _PAIRS = frozenset(("()", "[]", "{}", "<>"))
+_SPACE = re.compile(r"\s")
 _LITERAL = re.compile(r"(?:[0abefv](?![\w./-]|``)|[nrt](?![A-Za-z_]|``))|\s|$")   # 여는 표지가 아닌 ``: 만들어 낼 스크립트의 `t나 줄 이음
 _CLOSED = re.compile("[^" + BT + "\r\n]+" + BT * 2 + "(?!n(?![a-z])|r" + BT + "n)")   # 그래도 같은 줄에 닫는 ``가 있으면 연 것이다: ``v1.2``
 _PLAIN = frozenset("cdghijklmopqswxyzABCDEFGHIJKLMNOPQRSTUVWXYZ123456789.-/")   # 백틱이 사라질 뿐 제어 문자가 되지 않는다
@@ -346,16 +351,23 @@ def _ascii_letter(ch):
     return ch.isascii() and ch.isalpha()
 
 
+def _cuts_name(text, start, p, c):
+    """p의 백틱이 바로 앞 변수의 이름을 끊는지: "$name`_x", "$v`을"."""
+    tail = _VAR_TAIL.search(text, max(start, p - 80), p)
+    return tail is not None and (c in "_[" or text[tail.start() - 1] == "$"
+                                 or not _SIGIL.search(text, max(start, tail.start() - 80), tail.start()))
+
+
 def _damage(text, start, end, ticks):
     """큰따옴표 글 text[start:end] 하나에서 (깨졌다는 증거가 되는 백틱들, `" 의 백틱들)을 고른다.
 
     마크다운 코드 표기에는 닫는 백틱이 있고 그 뒤에는 공백·문장부호·한글이 온다. PowerShell은 그런 백틱을
     지운다. 그래서 닫는 쪽만 보아도 `npm test` 같은 표기를 줄바꿈 `n과 가를 수 있다."""
-    hurt, loose, quotes = [], [], []
+    hurt, loose, quotes, swallowed = [], [], [], []
     if len(ticks) * 2 == end - start:      # "`f", "`0": 이스케이프뿐인 글은 일부러 쓴 구분자다
         return hurt, quotes
     opened = False                # 글자로 남는 ``가 코드 표기를 열었는지
-    partner = ""                  # 앞의 이스케이프가 실은 여는 백틱일 수 있는지: `tasks면 "n", `$HOME이면 "$"
+    partner = ""                  # 앞의 이스케이프가 실은 여는 백틱일 수 있는지: `tasks면 "n", `$HOME이면 "$", `0이면 "0"
     inside = end                  # 그 이스케이프 다음 자리
     escaped = -1                  # 바로 앞 이스케이프가 끝난 자리
     k = 0
@@ -387,6 +399,9 @@ def _damage(text, start, end, ticks):
             partner, inside = partner or "$", escaped
         elif c and c in DQ:
             if text[p - 1:p] != "\\":                  # \`" 는 5.1에서 따옴표를 살리는 관용구다
+                if partner and len(quotes) % 2 == 0 and (_ascii_word(before) or p == inside) and (
+                        not _SPACE.search(text, max(inside, p - 80), p)):
+                    swallowed.append(p)
                 quotes.append(p)
         elif c in ("n", "t"):
             if nxt in _SMALL:
@@ -397,16 +412,21 @@ def _damage(text, start, end, ticks):
         elif c == "r":
             if _ascii_letter(nxt):                     # 홀로 선 `r 뒤의 글자: `run`, we`re
                 hurt.append(p)
-        elif c == "0" and not _ascii_word(nxt) or c == "e" and nxt in ("[", "]"):   # NUL 구분자, ANSI 색
+        elif c == "0" and not _ascii_word(nxt):        # NUL 구분자. `0`, 처럼 닫는 자리가 뒤따르면 코드 표기다
+            partner, inside = partner or "0", escaped
+        elif c == "e" and nxt in ("[", "]"):           # ANSI 색
             pass
         elif c and (c in "_:[(" or c.isalpha() and not c.isascii() or c in _PLAIN and not partner) and (
-                _VAR_TAIL.search(text, max(start, p - 80), p)):
+                _cuts_name(text, start, p, c)):
             pass
         elif c in _ESCAPABLE or c == "-" and nxt == " ":       # "`- 항목"은 목록 표시를 이스케이프한 것이다
             joined = c in _ATTACHED or c in SQ and _POSSESSIVE.match(text, inside, p + 4)
-            loose.append((p, c, partner, before, nxt, joined))
+            split = c == ";" and partner == "$" and _SPACE.search(text, max(inside, p - 80), p)   # "`$x = 1`; npm ci": 문장을 가르는 ;
+            loose.append((p, c, "" if split else partner, before, nxt, joined))
         else:                                          # 글자·한글·공백·줄바꿈·. - / 앞: 백틱이 사라지거나 제어 문자가 된다
             hurt.append(p)
+    if swallowed and len(quotes) % 2:              # "set `$HOME`" 의 닫는 백틱이 닫는 따옴표를 삼켜, 다음 줄의 따옴표까지가 한 글이 됐다
+        hurt.append(swallowed[0])
     if loose:
         rest, opening, paired = [], set(), False      # 짝이 맞는 괄호를 뺀 나머지 기호, 그 가운데 코드 표기를 열 만한 것
         for item in loose:
@@ -452,6 +472,10 @@ _SCREEN = frozenset(("write-host", "write-warning", "write-verbose", "write-debu
                      "read-host", "write-error", "throw"))
 _CONSOLE = _SCREEN | {"write-output", "write", "echo"}
 _PASSES = _CONTROL | {"", "{", "foreach-object", "%", "write-output", "write", "echo", "return"}    # 글을 그대로 넘기는 마디
+# 앞 마디에서 받은 글을 그대로 넘기는 마디. 스스로 쓴 글(찾는 말)은 넘기지 않는다
+_FILTERS = _PASSES | {"out-string", "where-object", "where", "?", "select-object", "select", "sort-object", "sort", "tee-object", "tee",
+                      "convertto-json"}
+_EACH = re.compile(r"(?i)\.\s*(?:foreach|where)\s*$")           # $items.ForEach({ ... $_ ... })
 _WRITERS = frozenset(("set-content", "add-content", "out-file", "tee-object", "export-csv", "export-clixml", "new-item",
                       "sc", "ac", "tee", "epcsv", "ni"))
 _POWERSHELLS = frozenset(("iex", "invoke-expression", "powershell", "powershell.exe", "pwsh", "pwsh.exe"))
@@ -462,7 +486,7 @@ _NATIVE_WORD = re.compile(r"(?i)(?<![\w.$-])(?:gh|git)(?:\.exe|\.cmd)?(?![\w.:/\
 _POWERSHELL = re.compile(r"(?i)(?:[^\s]*[\\/])?(?:powershell|pwsh)(?:\.exe)?")
 _POWERSHELL_WORD = re.compile(r"(?i)(?<![\w.$-])(?:powershell|pwsh)(?:\.exe)?(?![\w.:/\\-])")
 _WRITER_WORD = re.compile(r"(?i)(?<![\w-])(?:(?:set|add)-content|out-file|tee-object|new-item|export-csv)(?![\w-])"
-                          r"|::(?:write|append)all|(?<!\S)>{1,2}[ \t]*(?!\$null\b|nul\b|/dev/null\b)[^\s&>]")
+                          r"|(?<![\w.$\\/-])(?:sc|tee)(?![\w.:-])|::(?:write|append)all|(?<!\S)>{1,2}[ \t]*(?!\$null\b|nul\b|/dev/null\b)[^\s&>]")
 _WRITE_CALL = re.compile(r"(?i)::\s*(?:write|append)all(?:text|lines|bytes)(?:async)?(?=\s*\()")
 _STREAM = re.compile(r"(?i)streamwriter|createtext|appendtext")
 _STREAM_CALL = re.compile(r"(?i)(?<=[\w)\]])\.write(?:line)?(?:async)?(?=\s*\()")
@@ -560,6 +584,8 @@ def _structure(code):
                 cur = _Stmt(pos, stack[-1][3] if stack else None, opened, word)
                 stmts.append(cur)
                 prev, fresh = "", True
+        elif word == "param" and prev == "]" and cur.head == "[":
+            cur.head = "param"                                # [CmdletBinding()] param(...)
         if tok == "|":
             cur.cuts.append(pos)
             prev, fresh = tok, True
@@ -659,6 +685,7 @@ class _Judge:
         self.hurt.sort()
         self.quotes.sort()
         self._everywhere = None
+        self.walls = {}                                 # 문장마다, 앞에서 받은 글을 그대로 넘기지 않는 마디들
 
     def tick(self):
         if time.process_time() > self.deadline:
@@ -670,7 +697,7 @@ class _Judge:
         ticks = _only(ticks, self.hurt + self.quotes) or ticks
         if reason is None:
             reason = "damage" if _only(ticks, self.hurt) else "quotes"
-        shown = re.match(r"[^\r\n;|" + DQ + SQ + BT + "]{1,60}", text[pos:].lstrip(DQ + SQ))
+        shown = re.match(r"[^\r\n;|" + DQ + SQ + BT + "]{1,60}", text[pos:pos + 100].lstrip(DQ + SQ))
         sample = None
         for start, end, own in self.read.strings:          # $( ) 안의 문자열은 바깥 것보다 뒤에 있어서 안쪽 것이 남는다
             if start <= ticks[0] < end:
@@ -678,7 +705,7 @@ class _Judge:
                 left, right = max(start, ticks[0] - 20), min(end, ticks[0] + 40)
                 left -= left - 1 in own                    # 이스케이프 한가운데서 자르지 않는다
                 sample = (text[left:right], value[bisect_left(where, left):bisect_left(where, right)])
-        return Problem(reason, " ".join(shown.group().split()[:4]) if shown else "gh/git", ticks, sample, False)
+        return Problem(reason, _shown(shown.group()) if shown else "gh/git", ticks, sample, False)
 
     def innermost(self, pos):
         """pos가 든 가장 안쪽 문장. 문장은 시작 순서로 늘어서 있고, 겹치면 한쪽이 다른 쪽을 품는다."""
@@ -697,9 +724,10 @@ class _Judge:
         stmt = self.innermost(pos)
         while stmt is not None:
             k = bisect_right(stmt.cuts, pos)
-            passes = not strict or stmt.names.get(k) in _PASSES or stmt.names.get(k) in self.defined
-            if stmt.start <= sink < stmt.end:
-                return passes or bisect_right(stmt.cuts, sink) == k
+            inside = stmt.start <= sink < stmt.end
+            passes = not strict or self.passes(stmt, k, bisect_right(stmt.cuts, sink) if inside else len(stmt.cuts) + 1)
+            if inside:
+                return passes
             if not passes or stmt.names.get(len(stmt.cuts)) in _SCREEN:
                 return False
             pos = stmt.opened
@@ -707,6 +735,18 @@ class _Judge:
                 return False
             stmt = stmt.parent
         return True
+
+    def passes(self, stmt, k, last):
+        """k번째 마디의 글이 last번째 마디까지 값 그대로 이어지는지. 글을 받아 다른 결과를 내는 명령이 사이에 있으면 아니다."""
+        if k == last:
+            return True
+        if stmt.names.get(k) not in _PASSES and stmt.names.get(k) not in self.defined:
+            return False
+        if stmt not in self.walls:
+            self.walls[stmt] = sorted(j for j, name in stmt.names.items() if name not in _FILTERS and name not in self.defined)
+        walls = self.walls[stmt]
+        i = bisect_right(walls, k)
+        return i == len(walls) or walls[i] >= last
 
     def evidence(self, pool, scopes, sink, strict=False):
         return sorted({p for scope in scopes for p in _within(pool, *scope[:2]) if self.carries(p, sink, strict)})
@@ -747,6 +787,8 @@ class _Judge:
             if name in _OUTSIDE and self.code[opened] == "{" and self.code[opened - 1:opened] != "@":
                 piped = owner.head == "switch" or bool(owner.cuts) and owner.cuts[0] < opened
                 binds = owner.head in _DEFINES or (piped if name in _ITEM else not owner.control)
+                if name in _ITEM and _EACH.search(self.code, max(0, owner.opened - 20), max(0, owner.opened)):
+                    owner, opened, binds = owner.parent, owner.opened, True
             if binds:
                 key = owner.name or opened, name in _ITEM
                 if key not in seen:
@@ -920,6 +962,14 @@ class _Judge:
         return None
 
 
+def _shown(text):
+    """안내문에 적을 '글이 나가는 곳'. 네 낱말까지고, gh·git은 첫 옵션 앞까지다. 깨진 글이 그 옵션에 든 것이 아닐 수 있다."""
+    words = text.split()[:4]
+    if words and _NATIVE.fullmatch(words[0]):
+        words = words[:next((k for k, word in enumerate(words) if word[0] == "-"), len(words))]
+    return " ".join(words)
+
+
 def _only(ticks, pool):
     keep = set(pool)
     return [p for p in ticks if p in keep]
@@ -934,7 +984,7 @@ def _find(command, level, deadline):
         except (RecursionError, _OutOfTime):           # "$( 를 아주 깊게 겹친 글, 자리와 변수가 지나치게 많은 글
             pass
     m = _NATIVE_WORD.search(command) or _WRITER_WORD.search(command)
-    return Problem("incomplete", " ".join(command[m.start():m.start() + 60].split()[:4]), [], None, False) if m else None
+    return Problem("incomplete", _shown(command[m.start():m.start() + 60]), [], None, False) if m else None
 
 
 def find_problem(command):
