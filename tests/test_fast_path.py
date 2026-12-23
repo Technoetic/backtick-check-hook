@@ -215,7 +215,8 @@ class PluginInterpreterTests(unittest.TestCase):
         install = (b"install.py install --host claude", b"in the folder where you unpacked the package")
         for result, parts in zip(starts, (
                 (b"code 79)", b"inside the folder where this conversation was opened", b"open another folder", *install),
-                (b"code 78)", b"Python 3.11 or later"), (b"report",), (b"code 127)", b"moved or removed", *install))):
+                (b"code 78)", b"check is OFF", b"Python 3.11 or later", *install), (b"report",),
+                (b"code 127)", b"commands run unchecked", b"If that folder is gone", *install))):
             with self.subTest(notice=parts[0]):
                 self.assertEqual((result.returncode, result.stderr), (0, b""))
                 self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)

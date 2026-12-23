@@ -111,7 +111,7 @@ run_session() {
     rc=$?
     # The declaration adds its general advice only to a status that explains nothing by itself.
     case "$rc" in
-        78) echo '[backtick-check-hook] Python 3.11 or later is required to run the checks (self-test code 78).' ;;
+        78) echo '[backtick-check-hook] The backtick check is OFF (self-test code 78). It needs Python 3.11 or later. Tell the user to install one, then run install.py install --host claude in the folder where you unpacked the package.' ;;
         79) echo '[backtick-check-hook] The backtick check is OFF (self-test code 79). The only Python on PATH is inside the folder where this conversation was opened, and the plugin never runs a Python from there. Tell the user to open another folder, or to replace the plugin: run install.py install --host claude in the folder where you unpacked the package.' ;;
     esac
     return "$rc"

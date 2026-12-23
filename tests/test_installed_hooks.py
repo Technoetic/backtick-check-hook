@@ -304,7 +304,8 @@ class InstalledClaudeTests(unittest.TestCase):
         line = declaration(template, "claude", "SessionStart", START_MATCHER)["command"]
         proc = self.bash(line, env=env)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn(b"launcher", proc.stdout)
+        self.assertIn(b"self-test code 127", proc.stdout)
+        self.assertIn(b"commands run unchecked", proc.stdout)
 
     def test_native_start_warns_when_python_is_too_old(self):
         # Emulate the version query without evaluating a command from the event.
