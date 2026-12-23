@@ -39,7 +39,7 @@ FOLDS_BACKSLASHES = sys.platform == "win32"   # 접힘은 Windows 실행 경로�
 _HEREDOC_END = " \t\n;|&<>()"
 _WORD_END = " \t\n;|&()<>"
 _PARAM_OPS = "#%^,~:-=?+/"
-_COMMAND_STARTERS = ("then", "do", "else", "elif", "!", "time", "-p", "if", "while", "until", "{")   # -p: time -p
+_COMMAND_STARTERS = ("then", "do", "else", "elif", "!", "time", "-p", "if", "while", "until", "{", "}", "fi", "done")   # -p: time -p
 
 # 다른 셸에 넘기는 스크립트를 찾는 데 쓰는 것들
 IN_SCRIPT = "inside the script passed to "
@@ -131,7 +131,6 @@ class _Scanner:
         self.i = 0
         self.depth = depth
         self.deadline = deadline
-        self.gave_up = False
         self.found: list = []     # 위반: (규칙, 위치, 자리 설명)
         self.active: list = []    # Bash가 실행하는 모든 명령 치환: (종류, 위치). 허용되는 것도 포함
         self.pending: list = []   # 본문을 기다리는 히어독: [구분자, 탭 제거, 따옴표 여부]. 셸이 읽을 본문이면 뒤에 그 이름이 붙는다
@@ -193,7 +192,7 @@ class _Scanner:
         (산술식, 첨자, 큰따옴표 안 ${v:-'...'}: 여기서 작은따옴표는 글자일 뿐이다)."""
         j = self.s.find("'", self.i + 1)
         end = self.n if j < 0 else j
-        self._text_span(self.i + 1, end, where)
+        self._text_string(self.s[self.i + 1:end], self.i + 1, where)
         self.i = self.n if j < 0 else j + 1
 
     def _ansi(self) -> None:
@@ -247,11 +246,6 @@ class _Scanner:
             self._flag(RULE_DOLLAR_PAREN, a, where)
         self._leave()
 
-    def _text_span(self, a: int, b: int, where: str) -> None:
-        """s[a:b]를 확장되는 글로 따로 읽어 결과를 합친다(안쪽 읽기가 b를 넘어가지 못하게 한다)."""
-        if b > a:
-            self._text_string(self.s[a:b], a, where)
-
     def _text_string(self, text: str, base: int, where: str, cuts=(), shell=()) -> None:
         """글 하나를 확장되는 글로 따로 읽어 결과를 합친다. 위치는 base를 더해 적는다.
         cuts는 이 글에서 두 글자(역슬래시-줄바꿈)가 빠진 자리들이다: 원문 위치로 되돌리는 데 쓴다.
@@ -296,8 +290,7 @@ class _Scanner:
         self.i += 1
         start = self.i
         subs: list = []      # 이 문자열에 속한 "$("의 위치(${...}·$((...)) 안쪽 포함)
-        pieces = 0           # 맨 위 층에 있는 달러 확장의 개수
-        first = (-1, -1)
+        pieces: list = []    # 맨 위 층에 있는 달러 확장들의 (시작, 끝)
         end = -1
         while self.i < n:
             c = s[self.i]
@@ -314,13 +307,10 @@ class _Scanner:
                 a = self.i
                 self._dollar(subs, in_dq=True)
                 self.ends[a] = self.i
-                if pieces == 0:
-                    first = (a, self.i)
-                pieces += 1
+                pieces.append((a, self.i))
             else:
                 self.i += 1
-        whole = end >= 0 and pieces == 1 and first == (start, end)
-        if subs and not whole:
+        if pieces != [(start, end)]:       # 치환 하나가 문자열 전체면 글과 섞인 것이 아니다
             for a in subs:
                 self._flag(RULE_DOLLAR_PAREN, a, "double-quoted text")
         self._leave()
@@ -391,16 +381,13 @@ class _Scanner:
             self._arith(subs, "]")                   # 옛 산술 표기 $[...]
         elif nxt == "'" and not in_dq:
             self._ansi()
-        elif nxt == '"' and not in_dq:
-            self.i = a + 1
-            self._double()
         elif nxt == "$" and self.pid_paren_nests and s.startswith("(", a + 2):
             self.i = a + 3       # "$$(": 실행되지 않으므로 active에는 적지 않고, 짝만 치환처럼 맞춘다
             self._comsub()
         elif nxt and nxt in "$!?#*@-0123456789":
             self.i = a + 2       # $$, $?, $1 같은 특수 매개변수: "$$(" 의 "(" 는 치환의 시작이 아니다
         else:
-            self.i = a + 1
+            self.i = a + 1       # $"..."도 여기다: 큰따옴표는 부른 쪽이 읽는다
 
     def _param(self, subs, in_dq: bool) -> None:
         """i는 "${" 다음. 짝이 맞는 "}" 다음으로 옮긴다.
@@ -410,9 +397,10 @@ class _Scanner:
         self._enter()
         s, n = self.s, self.n
         state = "name"       # name -> op -> word 또는 offset, name -> pattern
-        op = ""
         brackets = 0
         first = True
+        if s.startswith("#", self.i) and _NAME.match(s, self.i + 1):
+            self.i += 1      # ${#이름[첨자]}의 #은 연산자가 아니라 길이다
         while self.i < n:
             c = s[self.i]
             if state == "name":
@@ -440,12 +428,12 @@ class _Scanner:
             elif c == '"':
                 self._double()
             elif c == "'":
-                if state == "offset" or (state == "name" and brackets) or (state == "word" and in_dq):
+                if state == "offset" or brackets or (state == "word" and in_dq):
                     self._single_as_text("parameter expansion")
                 else:
                     self._single()
             elif c == "$":
-                self._dollar(subs, in_dq or state == "offset" or (state == "name" and brackets > 0))
+                self._dollar(subs, in_dq or state == "offset" or brackets > 0)
             else:
                 self.i += 1
         self._leave()
@@ -525,7 +513,7 @@ class _Scanner:
                 quoted = True
                 k = j + 1
                 while k < n and s[k] != '"':
-                    if s[k] == "\\" and k + 1 < n:
+                    if s[k] == "\\" and s[k + 1:k + 2] in ("$", "`", '"', "\\"):
                         k += 1
                     out.append(s[k])
                     k += 1
@@ -559,7 +547,7 @@ class _Scanner:
                 if probe == delim:
                     body_end, resume = line_start, pos
                     break
-                if self.comsub_depth and delim and probe.startswith(delim) and ")" in probe[len(delim):]:
+                if self.comsub_depth and probe.startswith(delim) and ")" in probe[len(delim):]:
                     # $( 나 <( 안에서는 "구분자"로 시작하고 뒤에 ")"가 있는 줄도 히어독을 끝낸다(Bash의 옛 규칙).
                     # 구분자 바로 뒤부터 다시 셸 코드다.
                     body_end = line_start
@@ -659,7 +647,8 @@ class _Scanner:
                 self.i = n if eol < 0 else eol
                 continue
             if cond:
-                if ws and s.startswith("]]", self.i) and (self.i + 2 >= n or s[self.i + 2] in _WORD_END):
+                cmd = ws and s.startswith("]]", self.i) and (self.i + 2 >= n or s[self.i + 2] in _WORD_END)
+                if cmd:
                     cond = False
                     cond_parens = 0
                     self.i += 2
@@ -669,7 +658,7 @@ class _Scanner:
                     elif c == ")" and cond_parens:
                         cond_parens -= 1
                     self.i += 1
-                ws = cmd = False
+                ws = False
                 continue
             if c == "(":
                 a = self.i
@@ -677,7 +666,7 @@ class _Scanner:
                     state = self._snapshot(None)
                     self.i = a + 2
                     if self._arith(None, ")"):
-                        ws, cmd = True, False
+                        ws = cmd = True          # if ((i)) then: 복합 명령 뒤의 예약어는 ; 없이도 예약어다
                         continue
                     self._restore(state, None)   # "(("로 시작하지만 산술이 아니다: 겹친 하위 셸
                     self.not_arith.add((a, None))
@@ -685,8 +674,7 @@ class _Scanner:
                 if a > 0 and s[a - 1] in "<>":
                     self._comsub()               # <( ) 와 >( ): 낱말의 일부다
                     self.ends[a - 1] = self.i
-                    if start < 0:
-                        start, target = a - 1, False
+                    start, target = a - 1, False
                     ws = cmd = False
                 elif ws:
                     self._code("paren")          # 하위 셸, "이름 ()", case 무늬의 ( ): 뒤는 새 명령이다
@@ -711,7 +699,7 @@ class _Scanner:
                 self.i += 1
                 self._leave()
                 return
-            if c == "<" and s.startswith("<<", self.i):
+            if s.startswith("<<", self.i):
                 if s.startswith("<<<", self.i):
                     self.i += 3
                     ws, target = True, "<<<"
@@ -747,8 +735,8 @@ class _Scanner:
                     j += 1
                 word = s[self.i:j]
                 if cmd and word in _COMMAND_STARTERS:
-                    self.i = j
-                    ws = False               # 이 낱말들 뒤는 여전히 명령 자리다
+                    self.i = j               # 이 낱말들 뒤는 여전히 명령 자리다. ws도 그대로다: if((i))
+                    words, start = [], -1
                     continue
                 if cmd and word == "function":
                     self.i = _FUNCTION_NAME.match(s, j).end()
@@ -768,7 +756,7 @@ class _Scanner:
                 if cmd and case_depth and word == "esac":
                     case_depth -= 1
                     self.i = j
-                    ws = cmd = False
+                    ws = False
                     continue
                 if cmd and word == "[[":
                     cond = True
@@ -777,9 +765,9 @@ class _Scanner:
                     continue
                 if "[" in word:
                     k = self.i
-                    while k < n and (s[k].isalnum() or s[k] == "_"):
+                    while s[k].isalnum() or s[k] == "_":
                         k += 1
-                    if self.i < k < n and s[k] == "[" and not s[self.i].isdigit():
+                    if self.i < k and s[k] == "[" and not s[self.i].isdigit():
                         # 이름[첨자]=값: 첨자는 산술식이다(그 안의 "<<"는 히어독이 아니고, 작은따옴표는 막아 주지 않는다)
                         state = self._snapshot(None)
                         self.i = k + 1
@@ -941,7 +929,7 @@ class _Scanner:
         try:
             self._code("top")
         except (_GiveUp, RecursionError):
-            self.gave_up = True        # 여기까지 찾은 것은 남긴다
+            pass                       # 여기까지 찾은 것은 남긴다
 
 
 def _ansi_text(piece: str) -> str:
@@ -954,8 +942,8 @@ def _ansi_text(piece: str) -> str:
         return chr(code) if code < 0x110000 else "."
     if kind in "01234567":
         return chr(int(piece[1:], 8) & 255)
-    if kind == "c" and len(piece) > 2:
-        return "."                       # 제어 문자
+    if len(piece) > 2:
+        return "."                       # \cX: 제어 문자
     return _ANSI_ESCAPES.get(kind, piece)
 
 
@@ -1005,7 +993,7 @@ def _skip_ssh_options(texts, k: int) -> int:
 
 
 def _by_index(item):
-    return item[1]
+    return item[1], item
 
 
 def scan(text: str, pid_paren_nests: bool = False, deadline=None):
@@ -1038,7 +1026,7 @@ def find_violations(command: str, strict: bool = False) -> list:
     원문에 위반이 있으면 그것을, 없으면 역슬래시가 접힌 표기의 위반을 돌려준다(Windows에서만).
     거기서는 두 표기를 모두 읽어야 한다: 짧은 명령은 접혀서, 긴 명령은 원문 그대로 Bash에 도착한다.
     strict가 거짓이면 규칙 A(백틱)만 본다."""
-    if "`" not in command and not (strict and "$(" in command):
+    if "`" not in command and not (strict and re.search(r"\$[({]", command)):
         return []
     deadline = time.perf_counter() + TIME_BUDGET
     variants = [(AS_WRITTEN, as_bash_reads(command))]
@@ -1074,7 +1062,7 @@ def format_message(violations: list) -> str:
         lines.append(f"    near: {v.near}")
     if len(violations) > 4:
         lines.append(f"- and {len(violations) - 4} more")
-    folded = bool(violations) and violations[0].variant == FOLDED
+    folded = violations[0].variant == FOLDED
     nested = any(v.where.startswith(IN_SCRIPT) for v in violations)
     if folded:
         lines.append("The Windows launcher may fold backslashes in short commands. "
@@ -1137,7 +1125,7 @@ def _self_test_shell():
                  if (root := os.environ.get(key))]
         for directory in os.get_exec_path():
             path = Path(directory)
-            if path.is_absolute() and not path.resolve().is_relative_to(cwd):
+            if not path.resolve().is_relative_to(cwd):
                 cands.append(path / "bash.exe")
                 if (path / "git.exe").is_file():
                     cands.append(path.parent / "bin/bash.exe")
@@ -1500,7 +1488,7 @@ def main(argv=None) -> int:
                 return 0
             tool_input = data.get("tool_input")
             command = tool_input.get("command") if isinstance(tool_input, dict) else None
-        if not isinstance(command, str) or not command:
+        if not isinstance(command, str):
             return 0
         violations = find_violations(command, strict="--strict" in argv)
         if not violations:

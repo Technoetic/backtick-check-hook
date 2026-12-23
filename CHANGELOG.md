@@ -11,6 +11,7 @@
 **Bash**
 
 - Scripts passed to `bash -c`, `sh -c`, `eval` and `ssh` are read as the receiving shell reads them, up to three levels. So is text that `bash`, `sh`, `ssh` or `docker exec` gets from a quoted here-document or `<<<`. When such a script is blocked, the message suggests what works there.
+- Rare forms are read correctly: a `case` right after `if ((1)) then` without a semicolon, `if((1))` without a blank, the subscript in `${#name[1]}`, and a backslash in a double-quoted here-document delimiter.
 - Reading stops after 3 seconds, and the decision uses what was found until then.
 - Doubled backslashes are halved only on Windows, where the launcher of Git Bash does it.
 
@@ -39,6 +40,7 @@
 **Tools and tests**
 
 - New: `tools/check_upgrade.py`, `tools/live_check.py`, and `--baseline` and `--host` for `tools/benchmark.py`. `tools/verify_session.py` prints a request to paste, and its `status` shows the results even after ten minutes.
+- One table pins each reading rule of the Bash checker. Its commands were compared with Bash 5.3.
 - CI adds macOS and updates from 0.2.0 and 0.3.0. A new push cancels the older run of its branch.
 
 **When you update:** Codex asks for trust again, for two hooks. Uninstall before you go back to 0.3.0 or older.
