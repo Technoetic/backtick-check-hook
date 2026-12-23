@@ -7,6 +7,7 @@
 막았는지만 보면 엉뚱한 이유로 막힌 시험이 통과한다. 그래서 어느 백틱 때문에 막았는지까지 맞춘다.
 """
 import collections
+import io
 import json
 import os
 import re
@@ -56,22 +57,28 @@ EVIDENCE = (
     "- ¤npm¬n- ¤test¬n", "¤name: x", "¤newValue¬n", "¤node_modules¬n", "¤type¬r¬n", "¬nnew line", "¬tag1¬n", "¤nullable¬n", "¤tsconfig.json¬n",
     # 아포스트로피 대신 쓴 백틱
     "don¤t stop", "it isn¤t¬n", "DON¤T, X", "main¬t$x", "Chain¬t$x", "certain¬t: 1", "in¬t: 1", "can¬tbox",
+    "Ask Don¬n- next",
     # ``: 백틱 글자
     "use ¬¨x¬¨ now", "¬¨npm¬¨ and ¬¨test¬¨", "¬¨a¬¨ ¬¨n¬¨ now", "use ¬¨x¤¨n", "use ¬¨x¤¨n- y", "use ¬¨x¬¨next", "use ¬¨x¤¨r¬n", "¬nuclear_¤¨next",
     "¬¨¬¨¬¨n next", "¬¨¬¨¬¨bash¬nmake¬n¤¨¬¨nThat", "¬¨¬¨code¬¨¬¨ x", "¤npm test¤¨next", "¬nuclear test¤¨next", "¬nuclear test ¬¨next¬¨ x",
     "¤¨¤text¬n", "¤¨¤rust¬n", "¤¨¬nim¬n", "job:¬¨t¬$name¬¨n", "copy ¬¨\n  to ¬¨n", "a ¬¨ b ¬¨n",
+    "¬¨a¬¨, ¬¨n¬¨ now", "use ¬¨x¤¨n and ¬¨y¤¨n", "¬nuse this:¬n¬¨next¬¨ b", "¬nuse the mark x¬¨.", "¬nuclear ¬$x test¤¨next",
+    "¬¨¬¨¬¨¬¨n next", "¬¨¬¨¬¨bash¬nmake¬n¬¨¬¨¬¨¬nThat",
     # `$
     "costs ¬$5", "¬$HOME is", "use ¬$HOME¤ here", "set ¬$A¤, ¬$B¤, now",
     # 이스케이프뿐인 글은 일부러 쓴 구분자다
     "¬f", "¬a¬b", "¬0", "x¤f",
     # NUL 구분자, ANSI 색
     "a¬0 b", "¬e[31mred¬e[0m", "¬e]0;title",
+    "이름¬0값", "see ¤x¤ [link]",
     # 변수 이름을 끊는 백틱
     "$name¬_x", "$major¬.$minor", "$a¬-$b", "$w¬x$h", "$v¬2", "$count¬개", "$a¬: b", "$a¬[0]", "$a¬(b)", "$env:NAME¬_x", "¬nTotal $count¬개", "¬nTotal $x¬.",
     "$name¤build", "$name¤a", "$name¤0a", "¬$name¤을 봅니다", "¬nano $x¤. End", "$count ¤개",
+    "$name¤→ next",
     # 결과가 같은 군더더기 이스케이프
     "issue ¬#12", "a¬, b¬, c", "¬[x¬]", "¬(a¬) ¬[b¬]", "¬{¬(a¬)¬}", "¬@¬{ a = 1 ¬}", "50¬% off", "it¬'s", "¬- one¬n¬- two", "C:¬\\x",
     "¤@types¤, b", "¤(x¤, y", "¤#id¤ and ¤! y", "¬nano¤, vim", "¬nano¤) x", "¤<b¤> ¤, ¤#x",
+    "¤@types¤ b", "pass ¤-Force now", "¬nsee ¬[x¬]", "¬nmail me¬@b.co",
 )
 
 # 큰따옴표로 감싼 인자를 gh·git에 넘길 때만 문제가 되는 `" (Windows PowerShell 5.1)
@@ -84,6 +91,7 @@ QUOTES = {
     "\\¬\"hi\\¬\" now": False,
     "a¬n b": False,
     "¬\", ¬\"": False,
+    ", ¬\"": False,
 }
 
 BLOCK = {
@@ -106,6 +114,7 @@ BLOCK = {
     "bare-hash-after-escaped-hash": "git commit -m ¬##1 -m \"use ¤x¤ now\"",
     "bare-code-word": "gh pr comment 1 -b ¤npm",
     "bare-run": "gh pr comment 1 -b x¤run",
+    "bare-r-before-the-next-flag": "gh pr comment 1 -b ¤rm -R o/r",
     "smart-quotes": "gh release create v1 --notes “use ¤x¤ now”",
     "both-title-and-body": "gh pr create --title \"a ¤x¤ b\" --body \"c ¤y¤ d\"",
     # 부르는 법
@@ -119,6 +128,10 @@ BLOCK = {
     "call-variable-name": "$ghExe = $env:TOOL; & $ghExe pr comment 1 -b \"x ¤y¤ z\"",
     "call-variable-value": "$tool = 'C:/bin/git.exe'; & $tool commit -m \"x ¤y¤ z\"",
     "call-expression": "& (Get-Command gh).Source pr comment 1 -b \"x ¤y¤ z\"",
+    "call-braced-variable": "& ${ghExe} pr comment 1 -b \"x ¤y¤ z\"",
+    "call-variable-wrapper": "& $sudo git commit -m \"x ¤y¤ z\"",
+    "call-here-string-bracket-word": "& @'\ngit\n'@ [x]#1 commit -m \"x ¤y¤ z\"",
+    "two-damaged-texts": "git commit -m \"a ¤x¤ b\"; Add-Content a.md \"c ¬y¬ d\"",
     "wrapped": "sudo git commit -m \"x ¤y¤ z\"",
     "assignment": "$r=gh release create v1 --notes \"use ¤x¤ now\"",
     "in-if-block": "if ($false) { gh release create v1 --notes \"use ¤x¤ here\" }\n'after'",
@@ -141,13 +154,26 @@ BLOCK = {
     "after-harmless-iex": "iex 'git add ¬#x'; git commit -m \"use ¤x¤ here\"",
     "after-harmless-cmd": "cmd /c dir; git commit -m \"use ¤x¤ here\"",
     "after-harmless-git": "git add a; iex 'git commit -m \"use ¤x¤ here\"'",
+    "after-subexpression": "$(Get-Date); git commit -m \"use ¤x¤ here\"",
+    "after-block-comment": "<# note #> git commit -m \"use ¤x¤ here\"",
+    "after-empty-comment": "<##> git commit -m \"use ¤x¤ here\"",
+    "after-stop-parsing": "git status --%\ngit commit -m \"use ¤x¤ here\"",
     "continuation": "gh ¬\n  release ¬\r\n  create v1 --notes \"use ¤x¤ now\"",
+    "continuation-before-a-quote": "git commit -m ¬\n\"use ¤x¤ now\"",
+    "continuation-before-a-quote-crlf": "git commit -m ¬\r\n\"use ¤x¤ now\"",
+    "backtick-glued-to-a-word": "git tag v1¬\n  -m \"use ¤x¤ now\"",
+    "hash-after-a-glued-backtick": "echo a¬\n#c; git commit -m \"use ¤x¤ now\"",
+    "continuation-before-a-comment": "git log -1 ¬\n# it's\ngit commit -m \"use ¤x¤ now\"",
     "after-cr-only-comment": "# done\rgit commit -m \"use ¤x¤ now\"",
     # here-string과 표준 입력
     "dq-here-string": "$n = @\"\nUse ¤widget¤.\n\"@\ngh release edit v1 --notes $n",
     "here-string-quote-inside": "$n = @\"\n5\" wide, use ¤x¤ now\n\"@\ngh release create v1 --notes $n",
     "here-string-quote-first": "$n = @\"\n\"a\", use ¤x¤ now\n\"@\ngh release create v1 --notes $n",
     "here-string-empty": "$n = @\"\n\"@\ngh release create v1 --notes \"$n use ¤x¤ now\"",
+    "here-string-address-first": "git commit -m @\"\na@b.co use ¤x¤ now\n\"@",
+    "here-string-space-after-header": "$n = @\" \n5\" wide, use ¤x¤ now\n\"@\ngh release create v1 --notes $n",
+    "here-string-inside-here-string": "git commit -m @\"\n$(@\"\nit's ¬n\n\"@)\nuse ¤x¤ now\n\"@",
+    "text-before-subexpression": "git commit -m \"a; b $(Get-Date) use ¤x¤ now\"",
     "cr-here-string": "$n = @\"\r5\" wide, use ¤x¤ now\r\"@\rgh release create v1 --notes $n",
     "crlf-here-string": "$n = @\"\r\nUse ¤x¤.\r\n\"@\r\ngh release create v1 --notes $n",
     "here-string-last-line": "git commit -m @\"\nuse ¤x¤\n\"@",
@@ -156,6 +182,9 @@ BLOCK = {
     "stdin-here-string": "@\"\nfix ¤x¤ now\n\"@ | git commit -F -",
     "stdin-variable": "$b = \"use ¤x¤ now\"\n$b | gh issue comment 5 --body-file -",
     "stdin-next-line": "\"use ¤x¤ now\"\n  | gh pr comment 1 -F -",
+    "stdin-next-line-argument": "Get-Content notes.txt\n  | gh pr create --title t --body \"use ¤x¤ now\"",
+    "stdin-and-variable": "$a = \"use ¤x¤ now\"; $b = \"see ¤y¤ now\"; $a | gh pr comment 1 -F - -t $b",
+    "pipe-from-new-item": "New-Item a.md | gh pr comment 1 -b \"use ¤x¤ now\"",
     "stdin-trailing-pipe": "\"use ¤x¤ now\" |\n  gh pr comment 1 -F -",
     "stdin-two-steps": "\"use ¤x¤ now\" | Out-String | gh pr comment 1 -F -",
     # 파일
@@ -177,6 +206,9 @@ BLOCK = {
     "write-all-lines": "$t = \"use ¤x¤ now\"; [System.IO.File]::WriteAllLines('a.md', $t)",
     "append-all-text": "[IO.File]::AppendAllText('a.md', \"use ¤x¤ now\")",
     "stream-writer": "$w = [IO.StreamWriter]::new('a.md')\n$w.WriteLine(\"use ¤x¤ now\")\n$w.Close()",
+    "stream-writer-inline": "(New-Object IO.StreamWriter a.md).Write(\"use ¤x¤ now\")",
+    "redirect-subexpression": "$(\"use ¤x¤ now\") > a.md",
+    "redirect-after-subexpression": "\"$(Get-Date) use ¤x¤ now\" > a.md",
     "export-csv": "[pscustomobject]@{ a = \"use ¤x¤ now\" } | Export-Csv a.csv",
     # 변수를 따라간다
     "variable": "$n = \"use ¤x¤ here\"; gh release create v1 --notes $n",
@@ -197,6 +229,10 @@ BLOCK = {
     "variable-format": "$n = \"a {0}\" -f\n  \"use ¤x¤ here\"\ngh release create v1 --notes $n",
     "variable-format-comment": "$n = \"a {0}\" -f # fmt\n  \"use ¤x¤ here\"\ngh release create v1 --notes $n",
     "variable-comma": "$n = \"a\",\n  \"use ¤x¤ here\"\ngh release create v1 --notes $n",
+    "variable-plus": "$n = $a+\n  \"use ¤x¤ here\"\ngh release create v1 --notes $n",
+    "variable-number-plus": "$n = 1, 2 +\n  \"use ¤x¤ here\"\ngh release create v1 --notes $n",
+    "variable-with-quotes": "$n = \"say ¬\"hi¬\" and ¤x¤ now\"; gh pr comment 1 -b $n",
+    "variable-and-args": "$n = \"use ¤x¤ here\"; $o = \"see ¬y¬ here\"; & { gh pr comment 1 -b $n $args }",
     "variable-if": "$n = if ($a) { \"use ¤x¤ here\" } else { \"ok\" }; gh release create v1 --notes $n",
     "variable-else": "$n = if ($a) { \"ok\" }\nelse { \"use ¤x¤ here\" }\ngh release create v1 --notes $n",
     "variable-in-condition": "if ($n = \"use ¤x¤ here\") { gh release create v1 --notes $n }",
@@ -218,6 +254,7 @@ BLOCK = {
     "function-parameter-variable": "function Send($m) { gh release create v1 --notes $m }\n$t = \"use ¤x¤ here\"; Send $t",
     "function-args": "function Send { gh release create v1 --notes $args[0] }; Send \"use ¤x¤ here\"",
     "script-block-args": "& { $m = $args[0]; gh release create v1 --notes $m } \"use ¤x¤ here\"",
+    "script-block-args-by-pipe": "& { $args[0] | gh pr comment 1 -F - } \"use ¤x¤ here\"",
     "script-block-param": "& { param($m) gh release create v1 --notes $m } \"use ¤x¤ here\"",
     # 간접 실행: 작은따옴표 안의 글도 코드로 실행된다
     "invoke-expression": "Invoke-Expression 'gh release create v1 --notes \"use ¤x¤ now\"'",
@@ -225,6 +262,7 @@ BLOCK = {
     "iex-variable": "$c = 'gh release create v1 --notes \"use ¤x¤ now\"'; Invoke-Expression $c",
     "iex-here-string": "$c = @'\ngh release create v1 --notes \"use ¤x¤ now\"\n'@\nInvoke-Expression $c",
     "iex-nested": "iex 'iex ''gh release create v1 --notes \"use ¤x¤ now\"'''",
+    "iex-at-the-limit": "iex 'iex ''iex ''''git commit -m \"a ¤b¤ c\"'''''''",
     "iex-doubled-quotes": "iex \"git commit -m \"\"use ¬¤x¬¤ now\"\"\"",
     "iex-double-quoted": "iex \"git commit -m 'use ¤x¤ now'\"",
     "powershell-command": "powershell -NoProfile -c 'git commit -m \"a ¤b¤ c\"'",
@@ -238,6 +276,7 @@ BLOCK = {
     "bash": "bash -c \"git commit -m 'fix ¤x¤ now'\"",
     "start-process": "Start-Process gh -ArgumentList \"pr comment 1 -b 'use ¤x¤ now'\"",
     "start-process-powershell": "Start-Process powershell -ArgumentList '-c', 'git commit -m \"a ¤b¤ c\"'",
+    "start-process-writes-file": "Start-Process $shell -ArgumentList \"-c Set-Content a.md 'use ¤x¤ now'\"",
     # 주석이 시작하는 자리(실제 토큰과 대조한 것)
     "comment-after-closing-quote": "Write-Output \"done\"# don't\ngh release create v1 --notes \"use ¤x¤ now\"",
     "hash-after-equals-is-text": "gh api repos/o/r/issues -f title=#42 -f body=\"use ¤x¤ now\"",
@@ -246,6 +285,19 @@ BLOCK = {
     "hash-after-bracket-inside-word": "gh api repos/o/r -f title=[x]#1 -f body=\"use ¤x¤ now\"",
     "bracket-word-in-argument": "gh issue create --label [x]#1 --body \"use ¤x¤ now\"",
     "hash-in-argument-variable": "echo $a#b; git commit -m \"use ¤x¤ now\"",
+    "hash-after-comma-variable": "echo a,$b#c; git commit -m \"use ¤x¤ now\"",
+    "hash-after-bracket-word-and-variable": "echo [x] $b#c; git commit -m \"use ¤x¤ now\"",
+    "hash-after-subexpression-inside-word": "echo a$(1)#c; git commit -m \"use ¤x¤ now\"",
+    "hash-after-subexpression-after-variable": "echo $a$(1)#c; git commit -m \"use ¤x¤ now\"",
+    "hash-before-a-quote": "gh api x -f title=a#\"b ¤x¤ now\"",
+    "hash-after-backtick-command": "¬Write-Output [x]#1; git commit -m \"use ¤x¤ now\"",
+    "hash-after-called-subexpression": "& $($tool) [x]#1; git commit -m \"use ¤x¤ now\"",
+    "hash-after-empty-block": "Invoke-Command {} [x]#1; git commit -m \"use ¤x¤ now\"",
+    "comment-mark-after-variable": "echo $a<#c; git commit -m \"use ¤x¤ now\"",
+    "at-quote-after-variable": "echo $a@\"\nb\"; git commit -m \"use ¤x¤ now\"",
+    "comment-mark-inside-word": "gh api x -f a=b<#c -f body=\"use ¤x¤ now\"",
+    "stop-parsing-mark-inside-word": "git commit -m a--% \"use ¤x¤ now\"",
+    "stop-parsing-mark-before-letters": "git commit --%x -m \"use ¤x¤ now\"",
     "curly-single-here-closer": "$n = @'\nUse ¬x¬.\n’@\ngh release create v1 --notes \"use ¤y¤ now\"",
     "at-quote-inside-word": "gh api x -f a=@\"\nb\" -f c=\"use ¤x¤ now\"",
 }
@@ -264,6 +316,9 @@ ALLOW = {
     "bare-space": "git add C:\\my¬ files\\a.md",
     "bare-nul": "gh api x -f a=b¬0",
     "bare-quotes": "gh api graphql -f query=¬\"{a}¬\"",
+    "bare-dollar": "$n = \"use ¬x¬ now\"; gh pr comment 1 -b ¬$n",
+    "empty-here-string": "git commit -m \"a¬nb\" -m @\"\n\"@",
+    "top-level-param": "param($m = 'a')\ngit commit -m \"a¬nb\"",
     # 백틱이 글자로 남는 자리
     "notes-file": "gh release create v1 --notes-file notes.md --title \"v1\"",
     "single-quotes": "gh release create v1 --notes 'use ¬widget¬ now'",
@@ -274,9 +329,11 @@ ALLOW = {
     "block-comment": "<# ¬x¬ #>\ngit commit -F msg.txt",
     "stop-parsing": "git commit --% -m \"use ¬x¬ now\"",
     "stop-parsing-until-pipe": "git log --% \"a|b ¬x¬ c\" | more",
+    "stop-parsing-variable": "$msg = \"use ¬x¬ now\"; git log --% $msg",
     # 줄 이음
     "line-continuation": "gh release create v1 ¬\n  --notes-file n.md",
     "line-continuation-crlf": "gh release create v1 ¬\r\n  --notes-file n.md",
+    "line-end-after-a-glued-backtick-crlf": "git tag v1¬\r\n\"use ¬x¬ now\"",
     "line-continuation-cr": "gh release create v1 ¬\r  --notes-file n.md",
     # 깨진 글이 화면에만 나간다
     "not-publishing": "Write-Output \"a¬nb\"",
@@ -284,6 +341,12 @@ ALLOW = {
     "console-bare-string": "\"use ¬x¬ now\"\ngit commit -F msg.txt",
     "console-before-args": "Write-Output \"use ¬x¬ now\"; & { git commit -m $args[0] } 'a'",
     "console-mentions-gh": "Write-Output \"hint: gh release create v1 --notes use ¬x¬ now\"",
+    "console-echo-gh": "echo git \"use ¬x¬ now\"",
+    "console-dot-git": "echo . git \"use ¬x¬ now\"",
+    "console-equals": "Write-Output result = git \"use ¬x¬ now\"",
+    "console-word-after-paren": "Write-Output (Get-Date) git \"use ¬x¬ now\"",
+    "console-string-before-args": "\"use ¬x¬ now\"; & { git commit -m $args[0] } 'a'",
+    "console-after-background": "git fetch & Write-Output \"use ¬x¬ now\"",
     "console-after": "gh pr create --body-file draft.md; Write-Host \"¬x¬ done\"",
     "downstream-of-gh": "gh pr list | Select-String \"use ¬x¬ now\"",
     "downstream-block": "gh pr list | ForEach-Object { \"use ¬x¬ $_\" }",
@@ -295,25 +358,35 @@ ALLOW = {
     "unrelated-variable": "$o = \"use ¬x¬ now\"; $n = \"clean\"; gh release create v1 --notes $n",
     "unrelated-dynamic-variable": "Set-Variable z 1; $o = \"use ¬x¬ now\"; $n = 'ok'; gh pr comment 1 -b $n; gh pr comment 1 -b $env:A",
     "unrelated-condition": "if (!$t[0].StartsWith(\"2¬x¬ \")) { throw 'x' }; git commit -m 'note' -- $t",
+    "unrelated-block-on-the-same-line": "if ($a) { \"use ¬x¬ now\" } git status",
+    "unrelated-if-body": "'a' | ForEach-Object { if ($a) { \"use ¬x¬ now\" } else { gh pr comment 1 -b $_ } }",
+    "unrelated-index": "$h[\"use ¬x¬ now\"]=git status",
     "unrelated-loop-body": "foreach ($n in $names) { Write-Host \"use ¬x¬ $n\" }; git add $n",
     "unrelated-block-item": "$files | ForEach-Object { Write-Host \"use ¬x¬ $_\"; git add $_ }",
     "unrelated-hash-key": "$h = @{ git = \"use ¬x¬ now\"; gh = 1 }; Write-Host $h.git",
     "unrelated-function": "function Send($m) { gh pr comment 1 -b $m }\nSend 'ok'\n$s = \"use ¬x¬ now\"; Write-Host $s",
     "unrelated-new-item": "New-Item \"use ¬x¬ now\" -ItemType Directory",
+    "unrelated-function-variable": "function Send($m) { gh pr comment 1 -b $t }\nSend \"use ¬x¬ now\"",
     "unrelated-write-method": "$Host.UI.WriteLine(\"use ¬x¬ now\"); git status",
     "word-containing-gh": "ghost release \"use ¬x¬ now\"; high \"use ¬x¬ now\"",
     "lookup-only": "Get-Command git | Select-String \"use ¬x¬ now\"",
+    "cmdlet-argument-git": "Select-String git \"use ¬x¬ now\"",
+    "cmdlet-argument-powershell": "Get-Help powershell 'git commit -m \"a ¬b¬ c\"'",
+    "argument-after-dot": "robocopy . 'git' \"use ¬x¬ now\"",
     "repo-folder-called-git": "& \"D:/git/tool.exe\" \"use ¬x¬ now\"",
     "variable-called-digit": "$digits = 'a'; & $digits \"use ¬x¬ now\"",
     "comparison": "if ($a -gt 1) { \"use ¬x¬ now\" }; git status",
     "increment-then-command": "$i++\n\"use ¬x¬ now\"\ngit status",
     "quotes-to-file": "Set-Content a.json \"{¬\"a¬\": 1}\"",
     "quotes-to-stdin": "\"{¬\"a¬\": 1}\" | gh api x --input -",
+    "quotes-in-the-middle-of-a-pipeline": "Get-Content a | ForEach-Object { \"{¬\"a¬\": $_}\" } | gh api x --input -",
     "quotes-to-other-program": "node -e \"say(¬\"hi¬\")\"; git status",
     "quotes-to-start-process": "Start-Process git -ArgumentList \"commit -m ¬\"a b¬\"\"",
     # 간접 실행이라도 안쪽이 바르거나 글이 나가지 않는다
     "iex-inner-single-quotes": "iex 'gh release create v1 --notes ''use ¬x¬ now'''",
     "iex-inner-comment": "iex 'gh release create v1 --notes-file n.md # ¬x¬'",
+    "iex-here-string-doubled-quote": "iex @'\ngh pr comment 1 -b 'it''s ¬x¬'\n'@",
+    "powershell-without-gh": "powershell -c \"Write-Output 'use ¬x¬ now'\"; git status",
     "iex-not-publishing": "iex 'Write-Output \"use ¬x¬ now\"'",
     "iex-newline": "iex \"git add a¬ngit commit -m 'b'\"",
     "iex-beyond-the-limit": "iex 'iex ''iex ''''iex ''''''''git commit -m \"a ¬b¬ c\"'''''''''''''''",
@@ -328,6 +401,8 @@ ALLOW = {
     "comment-after-type-literal": "[void]# ¬x it's\ngh release create v1 --notes-file n.md",
     "comment-after-nbsp": "gh release create v1 --notes-file n.md\u00a0# ¬x¬ it's",
     "comment-after-first-variable": "$v = $base# it's ¬x¬\ngit commit -m 'a'",
+    "comment-after-increment": "echo 1\n$i++# it's ¬x¬\ngit commit -m 'a'",
+    "comment-after-block-comment": "echo $a <#c#># it's ¬x¬\ngit commit -m 'a'",
     "comment-after-member": "$v.Length# it's ¬x¬\ngit commit -m 'a'",
     "curly-double-here-closer": "$n = @\"\nplain\n”@\ngh release edit v1 --notes 'use ¬y¬' --title $n",
 }
@@ -335,6 +410,7 @@ ALLOW = {
 UNTERMINATED = {
     "closing-quote-escaped": "gh pr create --title t --body \"see ¬x¬\"",
     "one-backtick": "git commit -m \"use ¬x¬\"",
+    "backtick-at-the-very-end": "git commit -m \"use ¬x¬",
     "here-string": "git commit -m @\"\nuse ¬x",
     "subexpression": "gh pr create --body $(\"¬x\"",
     "single-quote-after": "git commit -m \"a ¬n b\" 'x",
@@ -377,6 +453,23 @@ class DecisionTests(unittest.TestCase):
                     self.assertEqual(problem is not None, lost and counts)
                     if problem:
                         self.assertEqual((problem.reason, problem.ticks), ("quotes", marks_of(before + body + after)))
+
+    def test_double_quotes_of_an_inner_command_are_told_from_the_outer_ones(self):
+        command = "Write-Output \"the ¬\"result¬\": $(gh pr comment 1 -b \"say ¤\"hi¤\" now\") ¬\"done¬\" ok\""
+        problem = g.find_problem(text_of(command))
+        self.assertEqual((problem.reason, problem.ticks), ("quotes", marks_of(command)))
+
+    def test_a_command_cut_anywhere_never_breaks_the_checker(self):
+        """잘린 명령은 PowerShell도 읽지 못하니 판정은 무엇이든 된다. 오류로 끝나 검사 없이 지나가는 일만 없으면 된다."""
+        lead = "Write-Output \"a" + BT + "nb\"\n"
+        for table in (BLOCK, ALLOW, UNTERMINATED):
+            for name, command in _cases(table).items():
+                for cut in range(len(command)):
+                    try:
+                        g.find_problem(lead + command[:cut])
+                        g.find_problem(command[cut:])
+                    except Exception as error:
+                        self.fail("%s, %d번째 글자에서 자르면 %r" % (name, cut, error))
 
     def test_damaged_text_that_leaves_is_blocked_for_the_marked_backticks(self):
         for name, marked in BLOCK.items():
@@ -453,9 +546,17 @@ class MessageTests(unittest.TestCase):
     def test_long_text_is_cut_around_the_first_backtick(self):
         message = self.message("git commit -m \"" + "a" * 500 + " ¤x¤ " + "b" * 500 + "\"")
         self.assertLess(len(message), 1500)
-        self.assertRegex(message, "쓴 글: a+ `x` b+\n")
-        self.assertIn("외 4곳", self.message("git commit -m \"" + "¤x " * 9 + "\""))
-        self.assertNotIn("외", self.message("git commit -m \"" + "¤x " * 5 + "\"").split("고치는")[0])
+        self.assertIn("쓴 글: " + "a" * 19 + " `x` " + "b" * 36 + "\n", message)
+        self.assertIn("들어가는 글: " + "a" * 19 + " x " + "b" * 36 + "\n", message)
+
+    def test_at_most_five_positions_are_listed(self):
+        for count, tail in ((5, "\n"), (6, " (외 1곳)\n"), (9, " (외 4곳)\n")):
+            with self.subTest(count=count):
+                self.assertIn("백틱 위치(줄:칸): 1:16, 1:19, 1:22, 1:25, 1:28" + tail, self.message("git commit -m \"" + "¤x " * count + "\""))
+
+    def test_doubled_quotes_are_shown_as_one(self):
+        message = self.message("git commit -m \"say \"\"hi\"\" use ¤x¤ now\"")
+        self.assertIn("쓴 글: say \"\"hi\"\" use `x` now\n  들어가는 글: say \"hi\" use x now\n", message)
 
     def test_reason_for_lost_double_quotes(self):
         message = self.message("git commit -m \"say ¤\"hi¤\" now\"")
@@ -477,7 +578,9 @@ class LimitTests(unittest.TestCase):
         problem = g.find_problem("gh release create v1 --notes-file n.md\n" + _deep(600))
         self.assertEqual((problem.reason, problem.sink, problem.ticks), ("incomplete", "gh release create v1", []))
         self.assertIn("끝까지 검사하지 못했다", g.format_message("", problem))
+        self.assertNotIn("iex", g.format_message("", problem))
         self.assertIsNone(g.find_problem(_deep(600)))
+        self.assertEqual(g.find_problem("Set-Content " + "a" * 100 + "\n" + _deep(600)).sink, "Set-Content " + "a" * 48)
 
     def test_length_limit(self):
         body = "git commit -m \"a" + BT + "nb\" # "
@@ -537,41 +640,57 @@ class TimingLimitTests(unittest.TestCase):
                     timing_limit(1.0)
 
 
+def _main(payload, *args):
+    """main을 이 프로세스 안에서 돌린다. (종료 코드, 표준 오류에 쓴 글)"""
+    stderr = io.BytesIO()
+    with mock.patch.object(g.sys, "stdin", mock.Mock(buffer=io.BytesIO(payload))), \
+            mock.patch.object(g.sys, "stderr", mock.Mock(buffer=stderr)):
+        return g.main(list(args)), stderr.getvalue().decode("utf-8")
+
+
 def _run(payload, *args):
     return subprocess.run([sys.executable, "-I", "-X", "utf8", "-B", SCRIPT, *args],
                           input=payload, capture_output=True, timeout=30)
 
 
-class EntryPointTests(unittest.TestCase):
-    def payload(self, tool, command):
-        return json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool,
-                           "tool_input": {"command": command}}).encode("utf-8")
+def _payload(tool, command):
+    return json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": command}}).encode("utf-8")
 
-    def test_blocked_command_exits_with_the_block_code(self):
-        proc = _run(self.payload("PowerShell", _cases(BLOCK)["dq-notes"]), "--block-code=42")
-        self.assertEqual(proc.returncode, 42, proc.stderr.decode("utf-8", "replace"))
-        self.assertIn("[backtick-check-hook]", proc.stderr.decode("utf-8", "replace"))
+
+class MainTests(unittest.TestCase):
+    """입력 읽기와 종료 코드. 프로세스를 띄우지 않는다."""
+
+    def test_blocked_command_returns_the_block_code_and_explains(self):
+        command = _cases(BLOCK)["dq-notes"]
+        for payload, args in ((_payload("PowerShell", command), ()), (b"\xef\xbb\xbf" + _payload("PowerShell", command), ()),
+                              (command.encode(), ("--raw",)), (command.encode(), ("--raw", "--adapter-check"))):
+            with self.subTest(args=args):
+                self.assertEqual(_main(payload, *args), (2, g.format_message(command, g.find_problem(command))))
+                self.assertEqual(_main(payload, "--block-code=42", *args)[0], 42)
+
+    def test_clean_command_passes_silently(self):
+        command = _cases(ALLOW)["newline-in-commit"]
+        for payload, args in ((_payload("PowerShell", command), ()), (command.encode(), ("--raw",)),
+                              (command.encode(), ("--raw", "--adapter-check", "--block-code=42"))):
+            with self.subTest(args=args):
+                self.assertEqual(_main(payload, *args), (0, ""))
 
     def test_block_code_is_2_unless_a_valid_one_is_given(self):
-        for args, code in (((), 2), (("--block-code=7",), 7), (("--block-code=0",), 2), (("--block-code=256",), 2), (("--block-code=x",), 2)):
+        for args, code in (((), 2), (("--block-code=7",), 7), (("--block-code=1",), 1), (("--block-code=255",), 255),
+                           (("--block-code=0",), 2), (("--block-code=256",), 2), (("--block-code=x",), 2),
+                           (("--block-code=x", "--block-code=9"), 9), (("--raw", "--block-code=8", "--block-code=9"), 8)):
             with self.subTest(args=args):
                 self.assertEqual(g._block_code(list(args)), code)
-        self.assertEqual(_run(self.payload("PowerShell", _cases(BLOCK)["git-commit"])).returncode, 2)
 
     def test_other_tools_and_bad_input_pass(self):
         command = _cases(BLOCK)["dq-notes"]
-        for payload in (self.payload("Bash", command), b"{not json", b"", b"[]", json.dumps({"tool_name": "PowerShell"}).encode(),
-                        json.dumps({"tool_name": "PowerShell", "tool_input": {"command": 5}}).encode()):
+        for payload in (_payload("Bash", command), b"{not json", b"", b"[]", b"5", json.dumps({"tool_name": "PowerShell"}).encode(),
+                        json.dumps({"tool_name": "PowerShell", "tool_input": [command]}).encode(), _payload("PowerShell", ""),
+                        _payload("PowerShell", 5), json.dumps({"tool_input": {"command": command}}).encode()):
             with self.subTest(payload=payload[:40]):
-                self.assertEqual(_run(payload, "--block-code=42").returncode, 0)
-
-    def test_clean_command_passes_silently(self):
-        proc = _run(self.payload("PowerShell", _cases(ALLOW)["notes-file"]), "--block-code=42")
-        self.assertEqual((proc.returncode, proc.stderr), (0, b""))
-
-    def test_raw_mode(self):
-        self.assertEqual(_run(_cases(BLOCK)["pr-body"].encode("utf-8"), "--raw").returncode, 2)
-        self.assertEqual(_run(_cases(ALLOW)["newline-in-commit"].encode("utf-8"), "--raw").returncode, 0)
+                self.assertEqual(_main(payload, "--block-code=42"), (0, ""))
+        self.assertEqual(_main(b"", "--raw", "--adapter-check"), (0, ""))
+        self.assertEqual(_main(b"{not json", "--adapter-check")[0], 1)
 
     def test_only_adapter_requests_distinguish_internal_errors_from_allow(self):
         with mock.patch.object(g.sys, "stdin") as stdin, \
@@ -590,13 +709,29 @@ class EntryPointTests(unittest.TestCase):
                 written.append(stderr.buffer.write.call_args_list[-1][0][0])
         self.assertIn(b"BLOCKED", written[0])
 
-    def test_adapter_does_not_change_decisions(self):
+    def test_text_that_is_not_utf8_is_still_checked(self):
+        self.assertEqual(_main("git commit -m \"값은 `x`입니다\"".encode("cp949"), "--raw", "--block-code=42")[0], 42)
+
+
+class EntryPointTests(unittest.TestCase):
+    """실제 프로세스의 종료 코드와 출력."""
+
+    def test_blocked_command_exits_with_the_block_code(self):
+        proc = _run(_payload("PowerShell", _cases(BLOCK)["dq-notes"]), "--block-code=42")
+        self.assertEqual(proc.returncode, 42, proc.stderr.decode("utf-8", "replace"))
+        self.assertIn("[backtick-check-hook]", proc.stderr.decode("utf-8", "replace"))
+
+    def test_clean_command_passes_silently(self):
+        proc = _run(_payload("PowerShell", _cases(ALLOW)["notes-file"]), "--block-code=42")
+        self.assertEqual((proc.returncode, proc.stderr), (0, b""))
+
+    def test_adapter_flags(self):
         flags = ("--raw", "--adapter-check", "--block-code=42")
         self.assertEqual(_run(_cases(BLOCK)["pr-body"].encode("utf-8"), *flags).returncode, 42)
         self.assertEqual(_run(_cases(ALLOW)["simple-commit-subject-body"].encode("utf-8"), *flags).returncode, 0)
 
     def test_too_deep_command_blocks_in_the_hook_process(self):
-        proc = _run(self.payload("PowerShell", "gh release create v1 --notes-file n.md\n" + _deep(600)), "--block-code=42")
+        proc = _run(_payload("PowerShell", "gh release create v1 --notes-file n.md\n" + _deep(600)), "--block-code=42")
         self.assertEqual(proc.returncode, 42, proc.stderr.decode("utf-8", "replace"))
         self.assertIn("끝까지 검사하지 못했다", proc.stderr.decode("utf-8", "replace"))
 

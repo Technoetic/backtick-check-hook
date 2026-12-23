@@ -62,6 +62,7 @@ MAX_INDIRECT = 3     # 문자열 안을 코드로 다시 읽는 깊이(iex 'iex 
 TOKEN_BREAK = " \t\r\n\f\v\u00a0;|{}()&,"   # 이 글자 뒤는 새 토큰의 첫머리다. =는 넣지 않는다(title=#42)
 # 코드 자리의 상태: 토큰 첫머리 / 낱말 안 / 인자로 쓴 $변수 안 / 문장 첫머리의 $변수·[형식] 안
 START, WORD, EXPR, HEAD = range(4)
+FRESH = (START, HEAD)                       # 여기서만 #·<#·@"가 주석과 here-string을 연다. WORD와 EXPR에서는 낱말의 글자다
 
 # reason: damage·quotes·unterminated·incomplete, sink: 글이 나가는 자리(보여 줄 글), ticks: 근거가 된 백틱의 위치,
 # sample: (쓴 글, 들어가는 글)의 앞뒤 조각, indirect: 간접 실행에 넘긴 문자열 안에서 찾았는지
@@ -133,7 +134,7 @@ def _here_end(text, body, double):
 def _read_dq(text, body, opened, read, here_end=None):
     """큰따옴표 글을 읽고 그다음 위치를 돌려준다. opened는 여는 표지의 위치다. here_end가 있으면 @"..."@이고
     (본문 끝, 표지 다음)이다. $( ... ) 안은 코드라 그 안의 문자열도 같은 규칙으로 본다."""
-    limit = len(text) if here_end is None else here_end[0]
+    limit, after = here_end or (len(text), len(text))
     own = []
     slot = len(read.strings)
     read.strings.append(None)
@@ -155,20 +156,21 @@ def _read_dq(text, body, opened, read, here_end=None):
             if i > seg:
                 read.spans.append((seg, i, "dq"))
             i = seg = _read_code(text, i + 2, read, stop_at_paren=True)
+            if i > limit:                      # 끝으로 본 표지는 $( ) 안에 든 here-string의 것이었다
+                m = _HERE_CLOSE[True].search(text, i)
+                limit, after = m.span() if m else (len(text), len(text))
             continue
         i += 1
-    after = limit if here_end is None else here_end[1]
     if seg < after:
         read.spans.append((seg, after, "dq"))
-    if here_end is None or here_end[0] == here_end[1] or i > after:
-        read.unterminated = True
+    read.unterminated |= limit == after
     read.strings[slot] = (body, limit, own)
-    return max(i, after)
+    return after
 
 
 def _read_code(text, i, read, stop_at_paren=False):
     """코드 자리를 읽는다. stop_at_paren이면 짝이 맞는 닫는 괄호 다음 위치에서 멈춘다($( ) 안).
-    state는 #이 주석을 여는지 정한다: START와 HEAD에서만 연다. cmd_pos는 문장 첫머리인지다:
+    state는 #이 주석을 여는지 정한다. cmd_pos는 문장 첫머리인지다:
     거기서 [로 시작하는 토큰은 [형식](식)이고, 인자 자리의 [abc]는 따옴표 없는 낱말이다."""
     n = len(text)
     depth = 1
@@ -177,7 +179,7 @@ def _read_code(text, i, read, stop_at_paren=False):
     while i < n:
         c = text[i]
         if c == "#":
-            if state in (START, HEAD):         # 줄 끝까지 주석
+            if state in FRESH:                 # 줄 끝까지 주석
                 m = _EOL.search(text, i)
                 end = n if m is None else m.start()
                 read.spans.append((i, end, "cm"))
@@ -190,7 +192,7 @@ def _read_code(text, i, read, stop_at_paren=False):
             read.spans.append((i + 3, end, "sq"))
             i = end
             continue
-        if c == "<" and state != WORD and text.startswith("<#", i):
+        if c == "<" and state in FRESH and text.startswith("<#", i):
             end = text.find("#>", i + 2)
             if end < 0:
                 read.unterminated = True
@@ -201,7 +203,7 @@ def _read_code(text, i, read, stop_at_paren=False):
             i = end
             state = START
             continue
-        if c == "@" and state != WORD and i + 1 < n and (text[i + 1] in DQ or text[i + 1] in SQ):
+        if c == "@" and state in FRESH and i + 1 < n and (text[i + 1] in DQ or text[i + 1] in SQ):
             body = _here_body(text, i)
             if body >= 0:
                 double = text[i + 1] in DQ
@@ -229,11 +231,11 @@ def _read_code(text, i, read, stop_at_paren=False):
             cmd_pos = False
             continue
         if c == BT:
-            if text.startswith("\n", i + 1) or text.startswith("\r", i + 1):
-                step = 3 if text.startswith("\r\n", i + 1) else 2   # 줄 이음
+            if text.startswith(("\n", "\r"), i + 1):
+                # 줄 이음. 낱말에 붙은 백틱은 줄을 잇지 않고 줄바꿈 글자 하나를 낱말에 넣는다(CRLF면 LF에서 줄이 끝난다)
+                step = 3 if state in FRESH and text.startswith("\r\n", i + 1) else 2
                 read.spans.append((i, i + step, "cm"))
                 i += step
-                state = START
                 continue
             read.bare.append(i)
             i += 2
@@ -242,9 +244,7 @@ def _read_code(text, i, read, stop_at_paren=False):
             cmd_pos = False
             continue
         if c == "$" and text.startswith("$(", i):
-            i = _read_code(text, i + 2, read, stop_at_paren=True)
-            if state != WORD:                  # 낱말 안의 $( )는 낱말을 끊지 않는다(a$(1)#c의 #은 글자)
-                state = START
+            i = _read_code(text, i + 2, read, stop_at_paren=True)   # 문자열처럼 state는 그대로다
             cmd_pos = False
             continue
         if stop_at_paren:
@@ -263,7 +263,6 @@ def _read_code(text, i, read, stop_at_paren=False):
         elif c == "]":
             if state != WORD:                  # $a[0]·[int]을 닫는 ]. 낱말 안(a[1]#b)에서는 글자다
                 state = START
-            cmd_pos = False
         elif state == START:
             if c == "[":                       # 문장 첫머리나 ) ] 바로 뒤의 [는 식이고, 인자 자리의 [abc]는 낱말이다
                 state = HEAD if cmd_pos else EXPR if text[i - 1:i] in (")", "]") else WORD
@@ -353,7 +352,7 @@ def _damage(text, start, end, ticks):
                 escaped, run, k = escaped + 2, run + 1, k + 1
             if run > 2:                                # 셋 이상은 ``` 울타리다
                 continue
-            after, then = text[escaped:escaped + 1] if escaped < end else "", text[escaped + 1:escaped + 2]
+            after, then = text[escaped:escaped + 1], text[escaped + 1:escaped + 2]
             if (opened or run == 2) and (after == "n" and not then.islower() or text.startswith("r" + BT + "n", escaped)):
                 opened = False                         # ``code``n, ````n: 닫는 표지에 줄바꿈을 붙이려다 글자 n이 남았다
                 hurt.append(p)
@@ -382,7 +381,7 @@ def _damage(text, start, end, ticks):
         elif c and (c in "_:[(" or c.isalpha() and not c.isascii() or c in _PLAIN and not partner) and (
                 _VAR_TAIL.search(text, max(start, p - 80), p)):
             pass
-        elif c and c in _ESCAPABLE or c == "-" and nxt == " ":       # "`- 항목"은 목록 표시를 이스케이프한 것이다
+        elif c in _ESCAPABLE or c == "-" and nxt == " ":       # "`- 항목"은 목록 표시를 이스케이프한 것이다
             loose.append((p, c, partner))
         else:                                          # 글자·한글·공백·줄바꿈·. - / 앞: 백틱이 사라지거나 제어 문자가 된다
             hurt.append(p)
@@ -395,9 +394,8 @@ def _damage(text, start, end, ticks):
                 rest.append(c)
         if hurt or len(set(rest)) > 1 or rest and loose[0][2] and rest[0] in _CLOSING:
             hurt = sorted(hurt + [p for p, _, _ in loose])
-    body = text[start:end]
-    if quotes and (not any(ch.isalpha() for ch in body)          # "`"" 하나뿐인 문자열은 치환 대상 같은 부품이다
-                   or len(quotes) == 2 and quotes == [start, end - 2]):   # "`"$path`"": 인자 전체를 감싼 따옴표는 제구실을 한다
+    if (quotes == [start, end - 2]                               # "`"$path`"": 인자 전체를 감싼 따옴표는 제구실을 한다
+            or not any(ch.isalpha() for ch in text[start:end])):       # ", `"": 글자가 없는 글은 이어 붙이는 부품이다
         quotes = []
     return hurt, quotes
 
@@ -476,7 +474,7 @@ def _goes_on(prev, command):
         return True
     if command or prev[-2:] in ("++", "--"):
         return False
-    return prev[-1:] in tuple("=+-*/%!") or prev == ".." or re.fullmatch(r"-[A-Za-z]+", prev) is not None
+    return prev[-1:] in tuple("=+-*/%!") or re.fullmatch(r"-[A-Za-z]+", prev) is not None
 
 
 def _structure(code):
@@ -513,7 +511,7 @@ def _structure(code):
         word = tok.lower()
         if cur is None:
             if last is not None and (tok == "|" or word in _REOPEN and not last.control):
-                cur, fresh = last, False                      # 다음 줄의 |나 else는 앞 문장을 잇는다
+                cur, fresh, last.end = last, False, None      # 다음 줄의 |나 else는 앞 문장을 잇는다
             else:
                 cur = _Stmt(pos, stack[-1][3] if stack else None, opened, word)
                 stmts.append(cur)
@@ -522,7 +520,7 @@ def _structure(code):
             cur.cuts.append(pos)
             prev, fresh = tok, True
             continue
-        if not command and (tok == "=" or word == "in" and prev[:1] == "$"):   # 대입, foreach ($x in ...), @{ 이름 = 값 }
+        if not command and word in ("=", "in"):                # 대입, @{ 이름 = 값 }, foreach ($x in ...)
             if cur.value is None:
                 cur.value = m.end()
             prev, fresh = tok, True
@@ -536,7 +534,7 @@ def _structure(code):
             cur.name = word.rpartition(":")[2]
         if called and (c in "$(" or c == _STR):
             sinks.append((pos, "call", cur))
-        elif command and name not in _CONSOLE and tok not in ("&", "."):
+        elif command and name not in _CONSOLE:
             passed = name == word or "-" not in name          # 이름으로 부른 명령이거나, sudo gh처럼 다른 프로그램이 부르는 명령
             kind = ("native" if passed and _NATIVE.fullmatch(tok) else "powershell" if passed and word in _POWERSHELLS
                     else "" if name != word else "file" if word in _WRITERS else "runner" if word in _RUNNERS else "")
@@ -546,7 +544,7 @@ def _structure(code):
         if filled:
             fills.setdefault(filled[1].lower(), []).append(cur)
         if tok in ("(", "{"):
-            if tok == "{" and cur.body is None:
+            if tok == "{":
                 cur.body = pos
             stack.append((closer, in_hash, opened, cur, last, name, command))
             closer, in_hash, opened = ")" if tok == "(" else "}", code.startswith("@{", pos - 1), pos
@@ -555,7 +553,7 @@ def _structure(code):
         fresh = fresh and tok in ("&", ".")
         prev = tok
     for stmt in [cur] + [frame[3] for frame in stack]:
-        if stmt is not None and stmt.end is None:
+        if stmt is not None:
             stmt.end = len(code)
     return stmts, sinks, fills, calls
 
@@ -591,7 +589,7 @@ def _literal(text, start, end, doubled):
     while i < end:
         chars.append(text[i])
         where.append(i)
-        i += 2 if doubled and text[i] in SQ and text[i + 1:i + 2] in tuple(SQ) else 1
+        i += 2 if doubled and text[i] in SQ else 1
     return "".join(chars), where
 
 
@@ -657,7 +655,7 @@ class _Judge:
                 found = []
                 if name in _ITEM:
                     inner = stmt
-                    while inner is not None and inner.parent is not None:
+                    while inner.parent is not None:
                         found.append((inner.parent.start, inner.opened, inner.parent))
                         inner = inner.parent
                 elif name not in seen:
@@ -689,7 +687,7 @@ class _Judge:
             return "native" if _NATIVE.fullmatch(path) else "powershell" if _POWERSHELL.fullmatch(path) else ""
         if self.code[pos] == "(":
             k = bisect_right(self.starts, pos)          # 괄호 안의 첫 문장
-            scopes = [self.stmts[k].scope()] if k < len(self.stmts) and self.stmts[k].start < end else []
+            scopes = [stmt.scope() for stmt in self.stmts[k:k + 1]]
         else:
             m = _VAR.match(self.code, pos)
             name = (m[1] or m[2]).lower() if m else ""
@@ -726,7 +724,7 @@ class _Judge:
         if read.unterminated:
             live = read.live()
             m = _NATIVE_WORD.search(text) or _WRITER_WORD.search(text)
-            return self.problem(m.start(), self.hurt or live, "unterminated") if live and m else None
+            return self.problem(m.start(), live, "unterminated") if live and m else None
         self.code, self.view = _views(text, read)
         self.stmts, sinks, self.fills, called = _structure(self.code)
         self.starts = [stmt.start for stmt in self.stmts]
@@ -782,11 +780,11 @@ class _Judge:
             ranges, met = self.reach(here, end, stmt, strict if native else plain)
             pools = (self.hurt, self.quotes) if native else (self.hurt,)
             found = [p for scope in ranges for pool in pools for p in _within(pool, *scope)]
-            if not found and here > begin:
+            if here > begin:
                 ranges, more = self.reach(upstream.get(stmt, begin), here, stmt, plain)
                 upstream[stmt] = here
                 met |= more
-                found = [p for scope in ranges for p in _within(self.hurt, *scope)]
+                found += [p for scope in ranges for p in _within(self.hurt, *scope)]
             if not found and (met & params or dynamic and any(n not in self.fills and n[:4] != "env:" for n in met)):
                 found = self.everywhere()
             if found:

@@ -133,7 +133,8 @@ class SyntaxTreeTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell")
     def test_windows_powershell(self):
-        self.check_engine("powershell.exe", 5, {"after-and-and", "after-background", "stdin-next-line"})
+        self.check_engine("powershell.exe", 5, {"after-and-and", "after-background", "console-after-background",
+                                                "stdin-next-line", "stdin-next-line-argument"})
 
     def test_powershell_seven(self):
         exe = os.environ.get("BACKTICK_TEST_PWSH") or shutil.which("pwsh")
