@@ -43,12 +43,20 @@ def start(path, shell, tool):
         print(command)
 
 
-def status(path, session):
-    if not session or not probe.active(session[2]):
+def status(path, host, session):
+    nonce, shell, started = session or (None, None, 0)
+    expired = not probe.active(started)
+    if expired and not any(path.parent.glob(f"{path.name}.{nonce}.*")):
         print("No active probe. Run start to create a new set of commands.")
         return 1
-    nonce, shell, _ = session
-    print(f"{shell} adapter decisions only. Check host behavior manually. No manual confirmation was recorded.")
+    if expired:
+        began = time.strftime("%Y-%m-%d %H:%M", time.localtime(started))
+        print(f"This test began more than 10 minutes ago, at {began}. These are its results. For a new test, run start.")
+        print(f"시험을 시작한 지({began}) 10분이 지났습니다. 아래는 그때의 결과입니다. 새로 시험하려면 start를 실행하세요.")
+    print(f"What the hook decided about each line ({shell} rules). This tool cannot see your conversation. "
+          "Check there that line 1 was blocked and that lines 2 and 3 ran.")
+    print(f"훅이 각 줄에 내린 판정입니다({shell} 규칙). 이 도구는 대화를 볼 수 없습니다. "
+          "대화에서도 1번 줄이 막히고 2번과 3번 줄이 실행됐는지 확인하세요.")
     passed = True
     for index, expected in enumerate(probe.EXPECTED):
         observed = []
@@ -59,6 +67,11 @@ def status(path, session):
         label = "PASS" if observed == [expected] else "FAIL" if observed else "MISSING"
         print(f"{index + 1} {label} expected={expected} observed={','.join(observed) or '-'}")
         passed &= label == "PASS"
+    if passed:
+        python = "python" if os.name == "nt" else "python3"
+        print(f"All three lines passed. To record it: {python} install.py record-probe --host {host} "
+              "--host-version VERSION")
+        print("세 줄을 모두 확인했습니다. 기록하려면 VERSION에 호스트의 버전을 넣어 위 명령을 실행하세요.")
     return 0 if passed else 1
 
 
@@ -78,7 +91,12 @@ def main():
         if path.is_symlink():
             raise ValueError("Linked probe")
         if args.action == "status":
-            return status(path, probe.read_session(path))
+            return status(path, args.host, probe.read_session(path))
+        if args.action == "start" and not install.load_state(path.parent / install.NAME, args.host):
+            raise install.InstallError(
+                f"This check needs the installed hook, and none is installed for {args.host}. "
+                f"Install it first: {install.install_command(args.host)}\n"
+                "이 확인에는 설치된 훅이 필요합니다. 먼저 위 명령으로 설치하세요.")
         with install.editing(path.parent):
             previous = probe.read_session(path)
             if args.action == "start":
@@ -90,7 +108,10 @@ def main():
             if previous:
                 remove_markers(path, previous[0])
         return 0
-    except (OSError, ValueError, install.InstallError):
+    except install.InstallError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    except (OSError, ValueError):
         print("Check the installation directory and local session probe files.", file=sys.stderr)
         return 1
 

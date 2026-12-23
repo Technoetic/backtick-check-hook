@@ -116,22 +116,22 @@ class Checkout:
         verify(host, deny, proc)
         return elapsed
 
-    def verify_counters(self, calls):
+    def verify_counters(self, calls, hosts):
         if not (self.root / "scripts/activity.py").is_file():
             return False
         totals = json.loads(self.manage("report", "--json").stdout)
         if {row["host"] for row in totals} != set(MATCHERS) or any(
-            row["stats"] != "local" or row["allowed"] != calls or row["denied"] != calls
+            row["stats"] != "local" or {row["allowed"], row["denied"]} != {calls if row["host"] in hosts else 0}
             or row["error"] or row["timeout"] for row in totals
         ):
             raise RuntimeError("The isolated local counters did not match the verified replies.")
         return True
 
 
-def benchmark(checkouts, runs):
+def benchmark(checkouts, runs, hosts=tuple(MATCHERS)):
     """Interleave the checkouts, so that a slow spell of the PC reaches all of them."""
     medians = [{} for _ in checkouts]
-    for host in MATCHERS:
+    for host in hosts:
         adapters = []
         for checkout, rows in zip(checkouts, medians):
             checkout.manage("install", "--host", host)
@@ -145,7 +145,7 @@ def benchmark(checkouts, runs):
                     row.append(checkout.ask(host, argv, deny))
             for rows, row in zip(medians, timings):
                 rows[host][key] = round(median(row[1:]) / 1_000_000, 1)
-    results = [{"version": checkout.version, "counters_verified": checkout.verify_counters(runs + 1),
+    results = [{"version": checkout.version, "counters_verified": checkout.verify_counters(runs + 1, hosts),
                 "medians": rows} for checkout, rows in zip(checkouts, medians)]
     result = {"os": platform.system(), "python": platform.python_version(), "synthetic": True,
               "warmups": 1, "runs_per_case": runs, **results[0]}
@@ -162,6 +162,7 @@ def main():
     parser.add_argument("--root", type=Path, default=REPO, help="trusted checkout to install and time")
     parser.add_argument("--baseline", type=Path, help="second trusted checkout to time in alternation")
     parser.add_argument("--runs", type=int, default=7, help="measured runs per case (default 7)")
+    parser.add_argument("--host", choices=MATCHERS, action="append", help="default: all three")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
@@ -171,7 +172,8 @@ def main():
             parser.error(f"no install.py in {root}")
     with TemporaryDirectory(prefix="hook-bench-") as tmp:
         base = Path(tmp).resolve()
-        result = benchmark([Checkout(root.resolve(), base / str(i)) for i, root in enumerate(roots)], args.runs)
+        result = benchmark([Checkout(root.resolve(), base / str(i)) for i, root in enumerate(roots)], args.runs,
+                           tuple(dict.fromkeys(args.host or MATCHERS)))
     print(json.dumps(result, indent=2))
 
 

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent / "scripts"
@@ -54,9 +56,9 @@ def _make_manage_task_payload(action: str, input_text: str | None = None) -> dic
     }
 
 
-def _run_adapter(stdin_bytes: bytes, *extra_args: str) -> tuple[int, str, dict | None]:
+def _run_adapter(stdin_bytes: bytes, *extra_args: str, adapter: Path = ADAPTER) -> tuple[int, str, dict | None]:
     proc = subprocess.run(
-        [sys.executable, "-I", "-X", "utf8", "-B", str(ADAPTER), *extra_args],
+        [sys.executable, "-I", "-X", "utf8", "-B", str(adapter), *extra_args],
         input=stdin_bytes,
         capture_output=True,
         timeout=30,
@@ -168,11 +170,12 @@ class AdapterDecisionTests(unittest.TestCase):
         cmd = 'if ($false) { gh release create v0.0.0-probe --notes "probe ' + BT + 'x' + BT + ' text" }'
         for hint in ({"Shell": "bash"}, {"shell": "bash"}, {"Shell": "C:/Program Files/Git/bin/bash.exe"}):
             with self.subTest(hint=hint):
-                payload = _make_payload(cmd, extra_args=hint)
-                res = ag.evaluate_payload(payload, platform="win32")
-                self.assertIsNotNone(res)
-                self.assertEqual(res["decision"], "deny")
-                self.assertIn("[backtick-check-hook]", res["reason"])
+                with mock.patch.object(sys, "platform", "win32"):
+                    command, shell = ag.adapter_input(_make_payload(cmd, extra_args=hint), None)
+                self.assertEqual((command, shell), (cmd, "powershell"))
+        outcome, reason = ag.runtime.check(command, shell)
+        self.assertEqual(outcome, "denied")
+        self.assertIn("[backtick-check-hook]", reason)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows subprocess check for ignored bash hint")
     def test_windows_subprocess_ignores_bash_hint_without_override(self):
@@ -203,14 +206,20 @@ class AdapterDecisionTests(unittest.TestCase):
 
     def test_missing_or_crashing_guard_script_fails_open(self):
         cmd = 'gh release create v1 --notes "use ' + BT + 'x' + BT + '"'
-        payload = _make_payload(cmd)
+        payload = json.dumps(_make_payload(cmd)).encode("utf-8")
         with tempfile.TemporaryDirectory() as td:
-            self.assertIsNone(ag.evaluate_payload(payload, platform="win32", scripts_dir=td))
-            fake = Path(td) / "ps_publish_guard.py"
-            fake.write_text("import sys; sys.exit(2)\n", encoding="utf-8")
-            self.assertIsNone(ag.evaluate_payload(payload, platform="win32", scripts_dir=td))
-            fake.write_text("import sys; sys.exit(1)\n", encoding="utf-8")
-            self.assertIsNone(ag.evaluate_payload(payload, platform="win32", scripts_dir=td))
+            scripts = Path(td) / "scripts"
+            scripts.mkdir()
+            for name in (ADAPTER.name, "hook_runtime.py"):
+                shutil.copyfile(SCRIPTS / name, scripts / name)
+            for guard, denied in ((None, False), ("import sys; sys.exit(2)\n", False),
+                                  ("import sys; sys.exit(1)\n", False), ("import sys; sys.exit(42)\n", True)):
+                with self.subTest(guard=guard):
+                    if guard:
+                        (scripts / PS_GUARD.name).write_text(guard, encoding="utf-8")
+                    rc, _, res = _run_adapter(payload, "--shell=powershell", adapter=scripts / ADAPTER.name)
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(res is not None, denied)
 
     def test_lowercase_command_key_fallback_supported(self):
         cmd = 'gh release create v1 --notes "use ' + BT + 'x' + BT + '"'

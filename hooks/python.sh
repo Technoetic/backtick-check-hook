@@ -54,7 +54,7 @@ in_workspace() {
 }
 
 find_python() {
-    local name dir candidate
+    local name dir candidate missing=127
     local -a names directories
     case "$OSTYPE" in
         msys*|cygwin*|win32*) names=(python.exe py.exe) ;;
@@ -67,13 +67,13 @@ find_python() {
             case "$dir" in */[Ww]indows[Aa]pps*) continue ;; esac
             candidate="$dir/$name"
             [ -f "$candidate" ] && [ -x "$candidate" ] || continue
-            in_workspace "$dir" && continue
+            in_workspace "$dir" && { missing=79; continue; }
             python=("$candidate")
             if [ "$name" = py.exe ]; then python+=(-3); fi
             return 0
         done
     done
-    return 127
+    return "$missing"
 }
 
 run_guard() {
@@ -82,7 +82,7 @@ run_guard() {
         "${python[@]}" -I -X utf8 -B "$guard" "$@"
         return $?
     fi
-    find_python || return 127
+    find_python || return
     "${python[@]}" -I -X utf8 -B -c '
 import sys
 if sys.version_info < (3, 11):
@@ -109,9 +109,11 @@ run_session() {
         run_guard --self-test
     fi
     rc=$?
-    if [ "$rc" -eq 78 ]; then
-        echo '[backtick-check-hook] Python 3.11 or later is required to run the checks.'
-    fi
+    # The declaration adds its general advice only to a status that explains nothing by itself.
+    case "$rc" in
+        78) echo '[backtick-check-hook] Python 3.11 or later is required to run the checks (self-test code 78).' ;;
+        79) echo '[backtick-check-hook] The backtick check is OFF (self-test code 79). The only Python on PATH is inside the folder where this conversation was opened, and the plugin never runs a Python from there. Tell the user to open another folder, or to replace the plugin: run install.py install --host claude in the folder where you unpacked the package.' ;;
+    esac
     return "$rc"
 }
 

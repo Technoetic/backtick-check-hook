@@ -10,7 +10,7 @@ import subprocess
 import unittest
 
 from isolated_home import MARKER
-from test_codex_ps_publish_hook import ADAPTER, PROBE, payload
+from test_codex_ps_publish_hook import INSTALLED, PROBE, payload
 from test_ps_publish_guard import ALLOW, BLOCK, DATA, EVIDENCE, UNTERMINATED, _cases, g, text_of
 
 
@@ -152,7 +152,7 @@ class AdapterTests(unittest.TestCase):
         for text, denied in [(PROBE, True), ('Write-Output "a`tb"', False), ("echo plain", False)]:
             with self.subTest(command=text):
                 proc = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                                       "-File", str(ADAPTER)], input=payload(text), capture_output=True, timeout=30)
+                                       "-File", *INSTALLED], input=payload(text), capture_output=True, timeout=30)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 if denied:
                     result = json.loads(proc.stdout)["hookSpecificOutput"]

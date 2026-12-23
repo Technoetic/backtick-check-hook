@@ -6,13 +6,16 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import subprocess
 import sys
 import time
 import unittest
 from unittest import mock
 
 from isolated_home import IsolatedHome, MARKER, REPO, encoded_command
+from test_antigravity_backtick_guard import _make_payload
 from test_bash_quote_guard import BASH
+from test_codex_ps_publish_hook import PROBE
 
 TICK = chr(96)
 BLOCKED = 'echo "각 ' + TICK + "x" + TICK + '"'
@@ -178,8 +181,60 @@ class PluginInterpreterTests(unittest.TestCase):
                 self.assertIn(MARKER, result.stderr.decode("utf-8"))
         self.assertEqual(list(h.root.rglob("*.ran")), [])
 
+    def test_start_notice_names_one_cause(self):
+        # A per-user Python lies inside the workspace when a conversation opens in the home directory.
+        h = IsolatedHome(self)
+        name = "python.exe" if os.name == "nt" else "python3"
+        for folder, script in (("python", ': > "$0.ran"'), ("old", "exit 78"), ("failed", "echo report; exit 3"),
+                               ("nothing", None)):
+            (h.home / folder).mkdir()
+            if script:
+                (h.home / folder / name).write_text(f"#!/bin/sh\n{script}\n", encoding="ascii", newline="\n")
+                (h.home / folder / name).chmod(0o755)
+        hooks = json.loads((REPO / "hooks/hooks.json").read_bytes())["hooks"]
+
+        def run(event, folder, cwd):
+            env = dict(h.env, PATH=str(h.home / folder), CLAUDE_PLUGIN_ROOT=REPO.as_posix())
+            return subprocess.run([BASH, "--noprofile", "--norc", "-c", hooks[event][0]["hooks"][0]["command"]],
+                                  input=encoded_command("Bash", BLOCKED), capture_output=True, timeout=45, cwd=cwd, env=env)
+
+        jobs = [("PreToolUse", "python", h.home), ("SessionStart", "python", h.home),
+                *(("SessionStart", folder, h.cwd) for folder in ("old", "failed", "nothing"))]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            check, *starts = pool.map(lambda job: run(*job), jobs)
+        self.assertEqual((check.returncode, check.stdout, check.stderr), (0, b"", b""))
+        self.assertEqual(list(h.home.rglob("*.ran")), [])
+        install = (b"install.py install --host claude", b"in the folder where you unpacked the package")
+        for result, parts in zip(starts, (
+                (b"code 79)", b"inside the folder where this conversation was opened", b"open another folder", *install),
+                (b"code 78)", b"Python 3.11 or later"), (b"report",), (b"code 127)", b"moved or removed", *install))):
+            with self.subTest(notice=parts[0]):
+                self.assertEqual((result.returncode, result.stderr), (0, b""))
+                self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
+                for part in parts:
+                    self.assertIn(part, result.stdout)
+
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_half_a_surrogate_pair_is_checked_for_every_host(self):
+        # JSON can carry half of an emoji as an escape, and UTF-8 has no form for it.
+        blocked = (PROBE if os.name == "nt" else BLOCKED) + " # \ud83d"
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": blocked}}
+        claude = {**event, "tool_input": {"command": BLOCKED + " # \ud83d"}}
+        for host, script, data in (("claude", ("hook_runtime.py", "--claude", "bash_quote_guard.py"), claude),
+                                   ("codex", ("hook_runtime.py",), event),
+                                   ("antigravity", ("antigravity_backtick_guard.py",), _make_payload(blocked))):
+            with self.subTest(host=host):
+                data = json.dumps(data).encode("ascii")
+                self.assertIn(br"\ud83d", data)
+                result = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", "-B", script[0], *script[1:]],
+                                        input=data, capture_output=True, timeout=45, cwd=REPO / "scripts")
+                self.assertEqual(result.returncode, 42 if host == "claude" else 0, result.stderr)
+                reply = result.stderr if host == "claude" else result.stdout
+                self.assertIn(MARKER.encode(), reply)
+                if host != "claude":
+                    self.assertIn(b'"deny"', reply)
+
     def test_checker_process_ignores_pythonpath(self):
         h = IsolatedHome(self)
         (h.cwd / "json.py").write_text(

@@ -10,16 +10,16 @@ BLOCK = 42
 TIMEOUT = 10
 
 
-def check(command, shell, *, scripts_dir=SCRIPTS, python_exe=sys.executable, timeout=TIMEOUT):
+def check(command, shell):
     if chr(96) not in command:
         return "allowed", ""
     import subprocess
     try:
-        guard = Path(scripts_dir) / GUARDS[shell]
         result = subprocess.run(
-            [python_exe, "-I", "-S", "-X", "utf8", "-B", str(guard), "--raw",
+            [sys.executable, "-I", "-S", "-X", "utf8", "-B", str(SCRIPTS / GUARDS[shell]), "--raw",
              "--adapter-check", f"--block-code={BLOCK}"],
-            input=command.encode("utf-8"), capture_output=True, timeout=timeout)
+            # Half a surrogate pair has no UTF-8 form. As "?" it keeps every other position.
+            input=command.encode("utf-8", "replace"), capture_output=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
         return "timeout", ""
     except (KeyError, OSError, ValueError, subprocess.SubprocessError):
@@ -57,7 +57,8 @@ def emit(host, reason):
                  "permissionDecision": "deny", "permissionDecisionReason": reason}}
     else:
         reply = {"decision": "deny", "reason": reason}
-    sys.stdout.buffer.write((json.dumps(reply, ensure_ascii=False) + "\n").encode("utf-8"))
+    # Escaped to ASCII, because Windows PowerShell without a console re-encodes the output of a program.
+    sys.stdout.buffer.write((json.dumps(reply) + "\n").encode("ascii"))
     sys.stdout.buffer.flush()
     return 0
 

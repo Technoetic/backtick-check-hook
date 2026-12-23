@@ -2,6 +2,12 @@ name: Check
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  # A new push cancels the unfinished run of its branch. Each run for main or a tag is a group of its own.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{
+    (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && github.run_id || 'latest' }}
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
@@ -85,15 +91,15 @@ jobs:
           git -c core.autocrlf=false archive --format=tar "$RELEASE" | tar -xf - -C "$old"
           python -I -X utf8 -B tools/check_upgrade.py "$old"
           # The README quotes these medians. Both versions take turns on the same machine.
-          python -I -X utf8 -B tools/benchmark.py --baseline "$old" --runs "$RUNS"
+          python -I -X utf8 -B tools/benchmark.py --baseline "$old" --runs "$RUNS" $HOSTS
         env:
           RELEASE: ${{ matrix.release }}
           RUNS: ${{ matrix.release == 'v0.3.0' && 15 || 7 }}
+          # The README compares only Claude Code with v0.2.0, whose Codex hook takes up to 18 seconds to deny.
+          HOSTS: ${{ matrix.release == 'v0.2.0' && '--host claude' || '' }}
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      TZ: UTC
     steps:
       # actions/checkout v7.0.1 (Node 24)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -102,9 +108,9 @@ jobs:
       - name: Check repeatability
         shell: bash
         run: |
-          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          # A ZIP holds local times, so the time zone is a part of the command. Build a release with the same one.
           for copy in first second; do
-            git -c core.autocrlf=false archive --format=zip --prefix=backtick-check-hook/ --output="$RUNNER_TEMP/$copy.zip" HEAD
+            TZ=UTC git -c core.autocrlf=false archive --format=zip --prefix=backtick-check-hook/ --output="$RUNNER_TEMP/$copy.zip" HEAD
           done
           cmp "$RUNNER_TEMP/first.zip" "$RUNNER_TEMP/second.zip"
           sha256sum "$RUNNER_TEMP/first.zip"

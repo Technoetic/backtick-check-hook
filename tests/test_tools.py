@@ -142,21 +142,39 @@ class BenchmarkTests(ToolTests):
             self.assertEqual(result["ratio_to_baseline"][host], {"plain_ms": 0.5, "denied_ms": 0.5})
         self.assertNotIn("baseline", benchmark.benchmark([self.checkout("A", 30, order)], 1))
 
+    def test_selected_hosts_are_measured_alone(self):
+        checkout, order = self.checkout("A", 30, []), []
+        for argv, hosts in ((["--host", "codex", "--host", "claude", "--host", "codex"], ("codex", "claude")),
+                            ([], tuple(benchmark.MATCHERS))):
+            with self.subTest(argv=argv), mock.patch.object(sys, "argv", ["benchmark.py", "--runs", "1", *argv]), \
+                    mock.patch.object(benchmark, "Checkout", return_value=checkout), mock.patch("builtins.print") as out:
+                benchmark.main()
+                result = json.loads(out.call_args.args[0])
+                self.assertEqual(list(result)[0], "os")
+                self.assertEqual(tuple(result["medians"]), hosts)
+                checkout.verify_counters.assert_called_with(2, hosts)
+
     def test_counters_come_from_the_report_alone(self):
         checkout = benchmark.Checkout(REPO, self.folder())
         rows = [{"host": host, "stats": "local", "allowed": 4, "denied": 4, "error": 0, "timeout": 0}
                 for host in benchmark.MATCHERS]
         with mock.patch.object(checkout, "manage") as manage:
             manage.return_value.stdout = json.dumps(rows)
-            self.assertTrue(checkout.verify_counters(4))
+            self.assertTrue(checkout.verify_counters(4, tuple(benchmark.MATCHERS)))
             manage.assert_called_once_with("report", "--json")
             for change in ({"allowed": 3}, {"denied": 5}, {"timeout": 1}, {"stats": "disabled"}):
                 with self.subTest(change=change), self.assertRaises(RuntimeError):
                     manage.return_value.stdout = json.dumps([*rows[1:], {**rows[0], **change}])
-                    checkout.verify_counters(4)
+                    checkout.verify_counters(4, tuple(benchmark.MATCHERS))
+            only = rows[0]["host"],
+            manage.return_value.stdout = json.dumps(rows)
+            with self.assertRaises(RuntimeError):
+                checkout.verify_counters(4, only)
+            manage.return_value.stdout = json.dumps([rows[0], *({**row, "allowed": 0, "denied": 0} for row in rows[1:])])
+            self.assertTrue(checkout.verify_counters(4, only))
 
     def test_wrong_arguments(self):
-        for args in (("--runs", "0"), ("--baseline", self.folder())):
+        for args in (("--runs", "0"), ("--baseline", self.folder()), ("--host", "other")):
             with self.subTest(args=args):
                 self.assertEqual(self.tool("benchmark.py", *args)[0], 2)
 

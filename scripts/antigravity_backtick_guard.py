@@ -38,7 +38,6 @@ import hook_runtime as runtime
 
 RUN_COMMAND_TOOL = "run_command"
 MANAGE_TASK_TOOL = "manage_task"
-GUARD_TIMEOUT = runtime.TIMEOUT
 GUARD_FILES = runtime.GUARDS
 
 
@@ -101,36 +100,6 @@ def select_shell(args: dict | None, *, platform: str | None = None, override: st
                 if normalized:
                     return normalized
     return "bash"
-
-
-def evaluate_payload(
-    payload,
-    *,
-    platform: str | None = None,
-    shell_override: str | None = None,
-    scripts_dir: Path | str = SCRIPTS_DIR,
-    python_exe: str = sys.executable,
-    timeout: float = GUARD_TIMEOUT,
-) -> dict | None:
-    """Antigravity PreToolUse 페이로드를 판정한다.
-
-    막아야 할 때만 {"decision": "deny", "reason": "..."} 사전을 돌려주고,
-    막지 않을 때는 None(의견 없음 -> 빈 표준 출력)을 돌려준다.
-    """
-    command, args = extract_command(payload)
-    if not command:
-        return None
-    shell = select_shell(args, platform=platform, override=shell_override)
-    _, reason = runtime.check(
-        command,
-        shell,
-        scripts_dir=scripts_dir,
-        python_exe=python_exe,
-        timeout=timeout,
-    )
-    if reason:
-        return {"decision": "deny", "reason": reason}
-    return None
 
 
 def _parse_shell_override(argv: list[str]) -> str | None:
