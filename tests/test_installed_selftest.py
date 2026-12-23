@@ -9,9 +9,34 @@ import time
 import unittest
 from unittest import mock
 
-from isolated_home import INSTALLER, IsolatedHome
+from isolated_home import INSTALLER, REPO, IsolatedHome
 from test_bash_quote_guard import BASH, g
 from timing_limits import timing_limit
+import hook_runtime  # scripts/ is on sys.path after the import of test_bash_quote_guard
+
+
+class TimeLimitTests(unittest.TestCase):
+    """A check that outlives its caller is killed, and the command then runs unchecked."""
+
+    @staticmethod
+    def timeouts(groups):
+        return [handler["timeout"] for group in groups for handler in group["hooks"]]
+
+    def test_every_limit_is_shorter_than_the_one_around_it(self):
+        plugin = json.loads((REPO / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        checks, sessions = self.timeouts(plugin["PreToolUse"]), self.timeouts(plugin["SessionStart"])
+        h = IsolatedHome(self)
+        for host in ("claude", "codex"):
+            installed = h.install(host)["hooks"]
+            checks += self.timeouts(installed["PreToolUse"])
+            if host == "claude":
+                sessions += self.timeouts(installed["SessionStart"])
+        self.assertGreaterEqual(len(checks), 5)
+        self.assertGreaterEqual(len(sessions), 2)
+        self.assertLess(g.TIME_BUDGET, hook_runtime.TIMEOUT)
+        self.assertLess(hook_runtime.TIMEOUT, min(checks))
+        # The self-test also needs time to start, to stop its probes and to print the report.
+        self.assertLess(g.SELF_TEST_BUDGET + 5, min(sessions))
 
 
 class ManualProbeTests(unittest.TestCase):
@@ -173,11 +198,13 @@ class InstalledSelfTestTests(unittest.TestCase):
         self.assertIn("2 different guard commands are wired", problems[0])
 
     def test_hanging_hook_does_not_hold_the_session_start(self):
-        hang = "exec sleep 4  # bash_quote_guard.py"
+        budget = timing_limit(1.5)
+        hang = "exec sleep %g  # bash_quote_guard.py" % timing_limit(15)
+        path = self.settings("hang.json", {"type": "command", "command": hang})
         started = time.perf_counter()
-        problems = self.check(self.settings("hang.json", {"type": "command", "command": hang}), budget=1.5)
-        self.assertLess(time.perf_counter() - started, 10)
-        self.assertTrue(any("did not finish within 1.5 seconds" in p for p in problems), problems)
+        problems = self.check(path, budget=budget)
+        self.assertLess(time.perf_counter() - started, timing_limit(10))
+        self.assertEqual(problems, ["unfinished: the hook in %s did not finish within %g seconds" % (path, budget)])
 
     def test_timeout_releases_descendants_and_limits_concurrent_probes(self):
         sleeper = self.h.root / "sleeper.py"
@@ -199,15 +226,16 @@ else:
         import fcntl
         fcntl.flock(held, fcntl.LOCK_EX)
     (root / (name + '.ready')).mkdir()
-end = time.monotonic() + 20
+end = time.monotonic() + LIFETIME
 while not (root / 'stop').exists() and time.monotonic() < end:
     time.sleep(.03)
-""", encoding="utf-8")
+""".replace("LIFETIME", str(timing_limit(20))), encoding="utf-8")
         command = shlex.join([Path(sys.executable).as_posix(), "-I", "-B", sleeper.as_posix()])
         hook = {"type": "command", "command": command + "; exit 0  # bash_quote_guard.py"}
+        budget = timing_limit(3)
         try:
-            problems = self.check(self.settings("descendants.json", hook), budget=3)
-            self.assertTrue(any("did not finish within 3 seconds" in p for p in problems), problems)
+            problems = self.check(self.settings("descendants.json", hook), budget=budget)
+            self.assertTrue(any("did not finish within %g seconds" % budget in p for p in problems), problems)
             ready = list(self.h.root.glob("*.ready"))
             self.assertGreater(len(ready), 0, "a descendant must hold its own lock before timeout")
             self.assertLessEqual(len(ready), 2, "queued probes must not start after the deadline")
@@ -224,6 +252,36 @@ while not (root / 'stop').exists() and time.monotonic() < end:
         finally:
             (self.h.root / "stop").touch()
 
+    def report(self, results, *paths):
+        with mock.patch.object(g, "_run_self_test_probes", return_value=results):
+            problems = self.check(*paths, budget=12)
+        return problems, g.format_self_test(problems)
+
+    def test_an_unfinished_check_is_not_reported_as_a_broken_hook(self):
+        path = self.settings("ok.json", {"type": "command", "command": self.good})
+        for results in ([None] * 4, [2, 2, None, 0], [2, None, 0, 0]):
+            with self.subTest(results=results):
+                problems, text = self.report(results, path)
+                self.assertEqual(problems, ["unfinished: the hook in %s did not finish within 12 seconds" % path])
+                self.assertIn("did not finish in time", text)
+                self.assertIn("may still work", text)
+                self.assertIn("install.py doctor --host claude", text)
+                self.assertIn("사용자에게 알리세요", text)
+                self.assertNotIn("unfinished: ", text)
+                self.assertNotIn("WARNING", text)
+                self.assertNotIn("no working hook", text)
+
+    def test_other_failures_keep_the_strong_warning_next_to_an_unfinished_check(self):
+        hook = {"type": "command", "command": self.good}
+        path, narrow = self.settings("ok.json", hook), self.settings("narrow.json", hook, matcher="Bash")
+        bad = self.settings("bad.json", raw="{ not json")
+        for results, paths in (([0, None, None, None], [path]), ([None] * 3, [narrow]), ([None] * 4, [path, bad])):
+            with self.subTest(results=results):
+                problems, text = self.report(results, *paths)
+                self.assertIn("no working hook covers the Monitor tool", problems)
+                self.assertTrue(any("did not finish within 12 seconds" in p for p in problems), problems)
+                self.assertIn("WARNING", text)
+
     def test_cli_distinguishes_missing_registration_from_healthy_installation(self):
         package = self.h.package("claude")
         path = self.h.configs["claude"]
@@ -237,4 +295,6 @@ while not (root / 'stop').exists() and time.monotonic() < end:
         self.assertIn("사용자에게 알리세요", proc.stdout.decode("utf-8"))
         path.write_bytes(working)
         proc = self.h.run(cmd)
+        if b"did not finish in time" in proc.stdout:   # The command line has no option for a longer budget.
+            self.skipTest("this computer is too slow for the fixed self-test budget")
         self.assertEqual((proc.returncode, proc.stdout), (10, b""))

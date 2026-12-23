@@ -4,12 +4,14 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from timing_limits import timing_limit
@@ -50,6 +52,8 @@ BLOCK = [
     ("single quotes do not protect inside arithmetic", "echo $(( '`date`' + 1 ))"),
     ("process id and paren, single quotes inside", 'echo "$$(x \'a `date` b\')"'),
     ("process id and paren, empty double quotes then single quotes", 'echo "$$(x "" \'`date`\')"'),
+    ("case after the reserved word time", 'echo "$(time case a in a) echo "it\'s `date`";; esac)"'),
+    ("hash glued to an output process substitution", "x >(y)#z `date`"),
     # Publishing and formatting examples; the commands here are strings.
     ("python -c with a markdown code span",
      'python -X utf8 -c "print(\'`worker --help` 명령의 도움말\')"'),
@@ -150,6 +154,7 @@ ALLOW = [
     ("ANSI-C string with an escaped quote", "echo $'a `x` $(y) \\' `z`'"),
     ("strip backticks from a variable", 'v="${v//\'`\'/}"; c="${c#\'`\'}"; echo "$v$c"'),
     ("backtick escaped with one backslash next to a variable", 'git commit -m "fix \\`foo\\` for $USER"'),
+    ("single quotes in a substitution that starts like arithmetic", "echo $((x '`date`') )"),
     ("case arm with single-quoted text inside a whole-string substitution",
      'out="$(if case $u in a) true;; *) false;; esac; then echo \'yes `x`\'; fi)"; echo "$out"'),
 ]
@@ -165,6 +170,7 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(found[0].variant, g.AS_WRITTEN)
                 self.assertTrue(g.find_violations(command, strict=True))
 
+    @mock.patch.object(g, "FOLDS_BACKSLASHES", True)
     def test_blocks_what_only_runs_after_the_launcher_folds_backslashes(self):
         for name, command in BLOCK_ONLY_AFTER_FOLD:
             with self.subTest(name=name):
@@ -175,6 +181,14 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual({v.rule for v in found}, {A})
                 self.assertIn("Windows launcher", g.format_message(found))
 
+    def test_only_the_windows_launcher_folds_backslashes(self):
+        self.assertEqual(g.FOLDS_BACKSLASHES, sys.platform == "win32")
+        with mock.patch.object(g, "FOLDS_BACKSLASHES", False):
+            for name, command in BLOCK_ONLY_AFTER_FOLD + STRICT_ONLY_AFTER_FOLD:
+                with self.subTest(name=name):
+                    self.assertEqual(g.find_violations(command, strict=True), [])
+
+    @mock.patch.object(g, "FOLDS_BACKSLASHES", True)
     def test_dollar_paren_in_text_is_blocked_only_in_strict_mode(self):
         for name, command in STRICT_ONLY:
             with self.subTest(name=name):
@@ -216,6 +230,10 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("file-writing tool", text)
         self.assertIn("PowerShell", text)
         self.assertIn("실행 전에 막았습니다", text)
+        self.assertIn("exactly ONE backslash", text)
+        self.assertIn("line 1, col 9", text)
+        self.assertIn('near: echo "a `date` b"', text)
+        self.assertLessEqual(len(text.splitlines()), 8)
         self.assertNotIn("Windows launcher", text)
         self.assertNotIn("strict mode", text)
         self.assertIn("strict mode", g.format_message(g.find_violations('echo "a $(date)"', strict=True)))
@@ -247,6 +265,25 @@ class PolicyTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - started, timing_limit(1.0))
         self.assertEqual([v.rule for v in found], [A])
 
+    def test_unfinished_here_documents_stay_fast(self):
+        """끝맺지 않은 히어독이 이어지거나 겹쳐도 그 뒤의 글을 읽는 양이 두 배씩 늘지 않는다."""
+        for name, unit, times in (("in a row", 'echo "$(cat <<E)" ', 1500), ("one inside another", "$(cat <<E\n`x` $(cat <<F) ", 40)):
+            with self.subTest(name=name):
+                command = unit * times + '\n; echo "x `mark`"'
+                started = time.perf_counter()
+                found = g.find_violations(command)
+                self.assertLess(time.perf_counter() - started, timing_limit(1.0))
+                self.assertIn(command.index("`mark`"), [v.index for v in found])
+
+    def test_the_time_budget_is_an_upper_bound(self):
+        """읽을 양이 글 길이의 제곱으로 느는 글도 예산에서 멈추고, 그때까지 찾은 것으로 막는다."""
+        for unit in ("$( $(cat <<E) `x` ) ", "bash -c '$( $(cat <<E) `x` )'; "):
+            with self.subTest(unit=unit), mock.patch.object(g, "TIME_BUDGET", 0.3):
+                started = time.perf_counter()
+                found = g.find_violations(unit * 4000)
+                self.assertLess(time.perf_counter() - started, 0.3 + timing_limit(0.5))
+                self.assertTrue(found)
+
     def test_running_out_of_time_does_not_raise(self):
         saved = g.TIME_BUDGET
         g.TIME_BUDGET = -1.0       # 시작하자마자 시간이 다 된 것으로 친다
@@ -262,22 +299,88 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual([(v.col, v.where) for v in found][:1], [(28, "double-quoted text")])
         self.assertNotIn(75, [v.col for v in found])
 
+    def test_escaped_backtick_inside_a_substitution_does_not_end_it(self):
+        found = g.find_violations("echo `x \\`y\\`` '`z`' `w`")
+        self.assertEqual([v.col for v in found], [6, 22])
+
     @unittest.skipUnless(g.STRIP_CR, "only Git Bash on Windows drops carriage returns")
     def test_carriage_returns_are_dropped_the_way_git_bash_drops_them(self):
         crlf = "x <<'EOF' > /dev/null\r\nbody\r\nEOF\r\necho \"a `date` b\"\r\n"
         self.assertEqual([v.rule for v in g.find_violations(crlf)], [A])
         self.assertEqual(g.find_violations("cat <<'EOF'\r\n`x`\r\nEOF\r\n"), [])
 
+    @mock.patch.object(g, "FOLDS_BACKSLASHES", True)
     def test_fold_note_says_the_typed_text_is_clean(self):
         text = g.format_message(g.find_violations('echo "a \\\\\\` b"'))
         self.assertIn("the text as you typed it is clean", text)
         self.assertIn("short", text)
-        self.assertIn("exactly ONE backslash", text)
+        self.assert_recommends_only_a_file_or_a_quoted_here_document(text)
+
+    def assert_recommends_only_a_file_or_a_quoted_here_document(self, text):
+        self.assertIn("file-writing tool", text)
+        self.assertIn("<<'EOF'", text)
+        for advice in ("ONE backslash", "single quotes", "작은따옴표"):
+            self.assertNotIn(advice, text)
+
+    def test_nested_script_message_says_where_and_what_to_do(self):
+        for command, place in (("bash -c 'echo \"a `date` b\"'", "bash -c"), ("eval 'echo `date`'", "eval"),
+                               ("ssh host 'echo `date`'", "ssh"),
+                               ("ssh host 'sh -c \"echo \\`date\\`\"'", "sh -c")):
+            with self.subTest(command=command):
+                text = g.format_message(g.find_violations(command))
+                self.assertIn("(inside the script passed to %s)" % place, text)
+                self.assert_recommends_only_a_file_or_a_quoted_here_document(text)
 
     def test_cases_blocked_out_of_caution(self):
-        """판정이 실행 환경에 달린 자리는 막는다: 연관 배열인지 알 수 없는 첨자, 본문 없이 닫힌 히어독."""
+        """판정이 실행 환경에 달린 자리는 막는다: 연관 배열인지 알 수 없는 첨자, 본문 없이 닫힌 히어독, "$$(" 안의 따옴표."""
         self.assertTrue(g.find_violations('declare -A m; m[k]=v; echo "${m[\'`k`\']}"'))
         self.assertTrue(g.find_violations('echo "$(x <<\'E\') tail\n`y`\nE\n"'))
+        self.assertTrue(g.find_violations('echo "$$(x "it\'s) `y`")"'))    # "$$("를 읽는 두 방식 가운데 하나에서만 산다
+
+
+class NestedScriptTests(unittest.TestCase):
+    """bash -c, eval, ssh에 넘기는 글은 받는 셸이 다시 읽는다. 실제 Bash 대조는 RealBashTests에 있다."""
+
+    def test_verdicts(self):
+        for name, text, kind in NESTED_CASES:
+            with self.subTest(name=name), mock.patch.object(g, "FOLDS_BACKSLASHES", False):
+                self.assertEqual(bool(g.find_violations(text)), kind == "ran", text)
+
+    def test_position_in_the_original_command(self):
+        for command in ("echo one\nbash -c 'a\nb `date`'",                 # 여러 줄
+                        "bash -c $'it\\'s\\n' 'x'; sh -c $'a\\tb \\'c\\' `date`'",  # 이스케이프가 앞에 있다
+                        "ssh -p 22 host echo 'one' \"two\" 'x `date`'",      # 낱말을 이어 붙인다
+                        "bash -c \"echo \\\"$w\\\" \"'`date`'",            # 조각을 이어 붙인다
+                        "cat <<E\n$(x \\\n bash -c 'y `date`')\nE"):        # 줄 잇기가 빠진 히어독 본문
+            with self.subTest(command=command):
+                self.assertEqual([v.index for v in g.find_violations(command)], [command.index("`date`")])
+
+    def test_option_shapes(self):
+        script = " 'echo `date`'"
+        for words in ("bash -lc", "bash.exe -c", "'C:/Program Files/Git/bin/bash.exe' -lc", "wsl -d box bash -c",
+                      "bash -O extglob -c", "bash --rcfile f -c", "zsh -c", "dash -c", "ksh -c", "$dir/bash -c",
+                      "bash &>f -c", "bash >|f -c", "bash 2>f -c", "bash <<<x -c", "time eval", "sudo ssh -p22 host", "ssh host -p 22",
+                      "FOO=1 ssh host", "ssh -- host", "case a in a) eval"):
+            with self.subTest(words=words):
+                self.assertTrue(g.find_violations(words + script))
+        for words in ("bash", "bash -e", "bash +c", "bash x.sh -c", "bash <(x) -c", "bash <(x) y -c", "bash --rcfile -c", "x.sh -c", "git log --grep eval",
+                      "SHELL=/bin/bash -c", "apt install ssh y", "ssh -p", "ssh", "> bash -c", "bash; -c", "bash & -c", "bash | -c"):
+            with self.subTest(words=words):
+                self.assertEqual(g.find_violations(words + script), [])
+
+    def test_strict_mode_does_not_judge_dollar_paren_inside_the_script(self):
+        self.assertEqual(g.find_violations("bash -c 'echo \"a $(date)\" # `x`'", strict=True), [])
+
+    def test_three_levels_are_followed(self):
+        command = "echo `date`"
+        for level in range(1, 5):
+            command = "bash -c " + shlex.quote(command)
+            with self.subTest(level=level):
+                self.assertEqual(bool(g.find_violations(command)), level <= 3)
+
+    def test_a_script_that_is_too_deep_does_not_hide_the_rest(self):
+        deep = "bash -c '" + "$(" * 400 + "'; "
+        self.assertTrue(g.find_violations(deep + "x=`date`"))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -415,8 +518,11 @@ class HookProtocolTests(unittest.TestCase):
             buffer = io.BytesIO(json.dumps(_bash_payload('echo "`date`"')).encode())
 
         try:
-            sys.stdin = _In()
-            self.assertEqual(g.main([]), 0)
+            for argv, code in (([], 0), (["--block-code=42"], 0), (["--adapter-check", "--block-code=42"], 1)):
+                with self.subTest(argv=argv):
+                    _In.buffer.seek(0)
+                    sys.stdin = _In()
+                    self.assertEqual(g.main(argv), code)
         finally:
             sys.stdin = saved_stdin
             g.scan = saved_scan
@@ -454,7 +560,7 @@ def _find_bash():
 BASH = _find_bash()
 BASH_VERSION = ()
 if BASH:
-    version = subprocess.check_output([BASH, "--version"], timeout=10)
+    version = subprocess.check_output([BASH, "--version"], timeout=timing_limit(10))
     match = re.search(rb"\b(\d+)\.(\d+)\.", version)
     if match:
         BASH_VERSION = tuple(int(n) for n in match.groups())
@@ -472,12 +578,37 @@ exit 0
 """
 
 
-def run_in_bash(cases):
+# 다른 셸에 넘기는 스크립트용. 안쪽 셸은 진짜 Bash를 새로 띄우고, 앞에 붙는 명령과 ssh는 글을 넘기는 방식만 흉내 낸다.
+NESTED_DRIVER = """mark() { printf RAN >&2; }
+REAL=$BASH
+bash() { "$REAL" "$@"; }
+sh() { "$REAL" "$@"; }
+export -f mark bash sh
+export REAL
+pass() { while [ $# -gt 0 ]; do case $1 in bash|sh) "$@"; return;; esac; shift; done; }
+for name in env sudo timeout docker kubectl xargs; do eval "$name() { pass \\"\\$@\\"; }"; done
+git() { :; }
+ssh() {
+  while [[ ${1-} == -* ]]; do case $1 in -p|-o|-i) shift 2;; *) shift;; esac; done
+  shift
+  "$REAL" -c "$*"
+}
+w=abc
+dir=$1
+for f in "$dir"/c*.sh; do
+  ( PATH=/nonexistent; . "$f" ) > /dev/null 2> "$f.err" < /dev/null
+done
+: > "$dir/finished.flag"
+exit 0
+"""
+
+
+def run_in_bash(cases, driver_text=DRIVER):
     """사례 글 목록을 진짜 Bash로 실행해 [(RAN이 찍혔는가, 그 밖의 표준 오류)]를 돌려준다."""
     with tempfile.TemporaryDirectory(prefix="bqg-") as tmp:
         driver = os.path.join(tmp, "driver.sh")
         with open(driver, "w", encoding="utf-8", newline="\n") as f:
-            f.write(DRIVER)
+            f.write(driver_text)
         cdir = os.path.join(tmp, "cases")
         os.mkdir(cdir)
         for i, text in enumerate(cases):
@@ -889,6 +1020,14 @@ $(: # c\
 echo `mark` # '
 )
 E
+=== process id and paren: apostrophe in nested double quotes | caution
+echo "$$(x "it's) `mark`")"
+=== case after the reserved word time | ran-noisy
+echo "$(time case a in a) echo "it's `mark`";; esac)"
+=== hash glued to an output process substitution | ran
+: >(x)#z `mark`
+=== single quotes in a substitution that starts like arithmetic | dead
+echo $((x '`mark`') )
 === continuation after the delimiter inside a substitution | ran-noisy
 x=$(: <<E
 abc
@@ -897,11 +1036,145 @@ E\
 '''
 
 
-def _review_cases():
+# ---- 다른 셸에 넘기는 스크립트 ------------------------------------------------------------------
+# 겉에서 보면 글자인 백틱도 그 글을 받은 셸은 실행한다. 형식은 위와 같고 종류는 ran과 dead뿐이다.
+NESTED_CASES_TEXT = r'''
+=== single-quoted script | ran
+bash -c 'echo "fix `mark` parser"'
+=== single quotes inside the script | dead
+bash -c "echo 'fix \`mark\` parser'"
+=== escaped backtick inside the script | dead
+bash -c 'echo "fix \`mark\` parser"'
+=== one backslash in the outer double quotes is not enough | ran
+bash -c "echo \"use \`mark\` here\""
+=== three backslashes in the outer double quotes | dead
+bash -c "echo \"use \\\`mark\\\` here\""
+=== comment inside the script | dead
+bash -c 'echo a # `mark`'
+=== quoted here-document inside the script | dead
+bash -c ': <<"E"
+`mark`
+E'
+=== unquoted here-document inside the script | ran
+bash -c ': <<E
+`mark`
+E'
+=== ANSI-C script with an escaped quote | ran
+bash -c $'echo "it\'s `mark`"'
+=== ANSI-C script holding single quotes | dead
+bash -c $'echo \'a `mark` b\''
+=== ANSI-C script with a newline that ends a comment | ran
+bash -c $'# note\necho `mark`'
+=== ANSI-C script whose escaped backslash protects the backtick | dead
+bash -c $'echo "\\`mark\\`"'
+=== ANSI-C script with a hexadecimal backtick | ran
+bash -c $'echo \x60mark\x60 # `'
+=== script joined from three pieces | ran
+bash -c 'echo "'"a "'`mark`"'
+=== quote juggling makes inner single quotes | dead
+bash -c 'echo '"'"'a `mark` b'"'"
+=== backslash escapes build the script | ran
+bash -c echo\ \`mark\`
+=== a variable in the script | ran
+bash -c 'echo "'"$w"' `mark`"'
+=== a variable next to protected text | dead
+bash -c "echo $w '\`mark\`'"
+=== a substitution in the script is not read as script text | dead
+bash -c "echo $(: "'") '\`mark\`'"
+=== a dollar sign before a quote inside double quotes | dead
+bash -c "echo $'a\\' \`mark\` b'"
+=== combined option group | ran
+bash -ec 'echo `mark`'
+=== options with values before -c | ran
+bash -euo pipefail -c 'echo `mark`'
+=== long option before -c | ran
+bash --norc -c 'echo `mark`'
+=== options between -c and the script | ran
+bash -c -e -- 'echo `mark`'
+=== redirections between the words | ran
+bash 3>&1 4>/dev/null -c 'echo `mark`' </dev/null
+=== arguments after the script are not run | dead
+bash -c 'echo "$1"' name 'a `mark` b'
+=== a script file does not take -c | dead
+bash /dev/null -c 'a `mark` b'
+=== no -c at all | dead
+bash /dev/null 'a `mark` b'
+=== shell with a path | ran
+/bin/bash -c 'echo `mark`'
+=== quoted shell with a path | ran
+"/bin/bash" -c 'echo `mark`'
+=== sh behind an assignment | ran
+LANG=C sh -c 'echo `mark`'
+=== behind env | ran
+env A=1 bash -c 'echo `mark`'
+=== behind sudo | ran
+sudo -u app sh -c 'echo "a `mark`"'
+=== behind timeout | ran
+timeout 5 bash -c 'echo `mark`'
+=== behind docker exec | ran
+docker exec -it app sh -c 'echo "see `mark`"'
+=== behind docker exec, protected | dead
+docker exec -it app sh -c 'echo "see \`mark\`"'
+=== behind kubectl exec | ran
+kubectl exec pod -- bash -ec 'echo `mark`'
+=== behind xargs | ran
+xargs -I{} sh -c 'echo "{} `mark`"'
+=== after a pipe | ran
+: | bash -c 'echo `mark`'
+=== after then | ran
+if :; then bash -c 'echo `mark`'; fi
+=== in a function | ran
+f() { bash -c 'echo `mark`'; }; f
+=== in a substitution inside double quotes | ran
+echo "$(bash -c 'echo "`mark`"')"
+=== text only for echo | dead
+echo bash -c 'a `mark` b'
+=== text only for printf | dead
+printf '%s\n' bash -c 'a `mark` b'
+=== text of a commit message | dead
+git commit -m 'run bash -c with `mark`'
+=== eval with one word | ran
+eval 'echo "a `mark` b"'
+=== eval joins its words | dead
+eval "echo '" '`mark`' "'"
+=== eval with several live words | ran
+eval echo '"a' '`mark`"'
+=== eval behind command | ran
+command eval 'echo `mark`'
+=== eval in a function | ran
+f() { eval 'echo `mark`'; }; f
+=== the word eval as an argument | dead
+echo eval 'a `mark` b'
+=== ssh with one word | ran
+ssh host 'echo "fix `mark` parser"'
+=== ssh joins its words without quotes | ran
+ssh host echo 'a `mark` b'
+=== ssh with protected text | dead
+ssh host 'echo "fix \`mark\` parser"'
+=== ssh with inner single quotes | dead
+ssh host "echo 'fix \`mark\` parser'"
+=== ssh options with and without values | ran
+ssh -tt -p 22 -oBatchMode=yes -i key user@host 'echo `mark`'
+=== ssh option values are not scripts | dead
+ssh -p 22 -o 'User=`mark`' host
+=== two levels: ssh, then bash -c, protected twice | dead
+ssh host 'bash -c "echo \\\`mark\\\`"'
+=== two levels: ssh, then bash -c, one layer short | ran
+ssh host 'bash -c "echo \`mark\`"'
+=== two levels: the remote shell removes the quotes of the script | ran
+ssh host bash -c '\`mark\`'
+=== three levels | ran
+bash -c 'eval "bash -c '"'"'echo \`mark\`'"'"'"'
+=== double-parenthesis text does not hide the command | ran
+((1)); bash -c 'echo `mark`'
+'''
+
+
+def _review_cases(cases_text):
     out = []
     name = kind = None
     lines = []
-    for line in REVIEW_CASES_TEXT.strip("\n").split("\n") + ["=== end | end"]:
+    for line in cases_text.strip("\n").split("\n") + ["=== end | end"]:
         if line.startswith("=== "):
             if name is not None:
                 out.append((name, "\n".join(lines).replace("<CR>", "\r").replace("<TAB>", "\t"), kind))
@@ -917,7 +1190,8 @@ def _review_cases():
     return out
 
 
-REVIEW_CASES = _review_cases()
+REVIEW_CASES = _review_cases(REVIEW_CASES_TEXT)
+NESTED_CASES = _review_cases(NESTED_CASES_TEXT)
 
 
 @unittest.skipUnless(BASH, "no usable bash (Git Bash) on this machine")
@@ -937,6 +1211,15 @@ class RealBashTests(unittest.TestCase):
                 self.assertEqual(blocked, expected or kind == "caution", "guard verdict: %r" % text)
                 if kind != "caution":
                     self.assertEqual(lexer_sees_a_substitution(text) and blocked, expected)
+
+    def test_nested_scripts_agree_with_bash(self):
+        self.assertGreaterEqual(len(NESTED_CASES), 40)
+        results = run_in_bash([text for _name, text, _kind in NESTED_CASES], NESTED_DRIVER)
+        for (name, text, kind), (ran, other) in zip(NESTED_CASES, results):
+            with self.subTest(name=name):
+                self.assertIn(kind, ("ran", "dead"))
+                self.assertEqual(other, "", "the case itself failed in bash: %r" % text)
+                self.assertEqual(ran, kind == "ran", "bash disagrees with the expectation: %r" % text)
 
     def test_curated_cases_agree_with_bash(self):
         results = run_in_bash([text for _name, text, _ran in CURATED])
