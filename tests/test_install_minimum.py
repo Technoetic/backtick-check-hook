@@ -10,13 +10,13 @@ class MinimumPythonTests(unittest.TestCase):
     def setUp(self):
         self.home = IsolatedHome(self)
 
-    def older_python(self, action, host):
+    def older_python(self, action, host, *options):
         args = [sys.executable, "-I", "-X", "utf8", "-B"]
         if sys.version_info >= (3, 11):
             # On a supported runner, exercise the same CLI with the old version tuple.
             args.extend(["-c", "import runpy,sys; sys.version_info=(3,10,11); "
                          "sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"])
-        return self.home.run([*args, str(INSTALLER), action, "--host", host])
+        return self.home.run([*args, str(INSTALLER), action, "--host", host, *options])
 
     def test_old_python_refuses_install_before_writing(self):
         for host in self.home.configs:
@@ -30,7 +30,7 @@ class MinimumPythonTests(unittest.TestCase):
     def test_old_python_doctor_explains_required_version(self):
         for host in self.home.configs:
             with self.subTest(host=host):
-                proc = self.older_python("doctor", host)
+                proc = self.older_python("doctor", host, "--json")
                 self.assertEqual(proc.returncode, 1)
                 result = json.loads(proc.stdout)
                 self.assertEqual(result["synthetic"], "not-run")

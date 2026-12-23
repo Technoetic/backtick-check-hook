@@ -13,8 +13,8 @@
      - toolCall.name == "manage_task"이고 Action(또는 action) == "send_input": args.Input(또는 input)
   2. 문자열에 백틱이 없으면 공용 검사기를 띄우지 않고 즉시 빈 출력(종료 0, 훅 의견 없음)으로
      통과시킨다. (ps_publish_guard.py와 기본 모드의 bash_quote_guard.py 모두 백틱이 없으면 막지 않는다.)
-     주의: 빈 JSON({})은 Antigravity가 차단(deny)으로 처리하므로 쓰지 않고, 막지 않을 때는 표준 출력을
-     비워 실행 정책(Turbo·Auto·Default·Request Review)의 기본 판정에 그대로 위임한다.
+     공식 문서에서 decision은 선택 필드이고, 생략하면(예: 빈 JSON {}) allow로 본다. 이 어댑터는 허용 의견도
+     내지 않으려고 표준 출력을 비워 실행 정책(Turbo·Auto·Default·Request Review)의 기본 판정에 그대로 위임한다.
   3. 명령이 실행될 셸을 고른다:
      - 명시적 --shell=powershell|bash CLI 인자가 있으면 그 값을 따른다.
      - Windows(sys.platform == "win32")에서는 기본 PowerShell 실행 환경에 맞춰
@@ -24,6 +24,7 @@
      종료 코드가 정확히 42일 때만 {"decision": "deny", "reason": "<검사기 stderr>"}를 돌려준다.
      그 밖의 종료 코드(0, 파일 없음 2, 예외, 타임아웃)와 어댑터 자신의 오류는 모두 빈 출력(종료 0)으로
      통과시켜 검사기 고장이 작업을 멈추지 않게 한다.
+     공식 문서에 따르면 호스트도 훅의 시간 초과·실행 실패를 기록만 하고 도구 호출을 통과시킨다.
 """
 from __future__ import annotations
 

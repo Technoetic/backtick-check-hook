@@ -1,4 +1,5 @@
 """Helpers for isolated command-line installation and declaration tests."""
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -52,7 +53,7 @@ class IsolatedHome:
 
     def manage(self, verb, host, *options, check=True):
         # A diagnostic command runs several independently time-limited probes.
-        timeout = 135 if verb in ("doctor", "record-probe") else 45
+        timeout = 240 if verb in ("doctor", "record-probe") else 45
         proc = self.run([sys.executable, "-I", "-X", "utf8", "-B", str(INSTALLER), verb,
                          "--host", host, *options], timeout=timeout)
         if check:
@@ -60,6 +61,8 @@ class IsolatedHome:
         return proc
 
     def install(self, host):
+        if host == "antigravity" and os.name == "nt" and not has_short_name(self.home):
+            self.test.skipTest("Antigravity needs an 8.3 short name for this test profile, and its drive has none")
         self.manage("install", host)
         return self.config(host)
 
@@ -73,6 +76,12 @@ class IsolatedHome:
 
     def declared(self, host, event, matcher):
         return declaration(self.config(host), host, event, matcher)
+
+
+def has_short_name(path):
+    """Whether Windows can spell this existing path without spaces."""
+    buffer = ctypes.create_unicode_buffer(1024)
+    return 0 < ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, 1024) < 1024 and " " not in buffer.value
 
 
 def declaration(doc, host, event, matcher):

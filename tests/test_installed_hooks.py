@@ -362,7 +362,7 @@ class InstalledAgyTests(unittest.TestCase):
 
     def test_configured_global_declaration(self):
         handler = self.h.declared("antigravity", "PreToolUse", "run_command|manage_task")
-        self.assertEqual(handler["timeout"], 15)
+        self.assertEqual(handler["timeout"], 30)
         self.assertEqual(handler["type"], "command")
         self.assertNotIn("`", handler["command"])
         self.assertIn("-I -X utf8 -B", handler["command"])
@@ -501,23 +501,22 @@ class InstallRoundtripTests(unittest.TestCase):
         self.assertFalse(h.configs["codex"].exists())
         self.assertFalse(package.exists())
 
-    def test_missing_package_reports_remaining_registration_for_each_host(self):
+    def test_missing_package_is_reported_and_its_registration_removed_for_each_host(self):
         h = IsolatedHome(self)
         for host, config in h.configs.items():
             with self.subTest(host=host):
                 h.install(host)
-                original = config.read_bytes()
-                shutil.rmtree(h.package(host))
-                row, = json.loads(h.manage("report", host, "--json").stdout)
-                self.assertEqual(row["registration"], "check-doctor")
-                result = h.manage("uninstall", host, check=False)
-                self.assertEqual(result.returncode, 1)
-                self.assertIn(b"registration", result.stderr)
-                self.assertIn(config.name.encode(), result.stderr)
-                self.assertEqual(config.read_bytes(), original)
-                config.unlink()
-                h.manage("uninstall", host)
-                self.assertFalse(config.exists())
+                installed = h.config(host)
+                for verb, remaining in (("install", installed), ("uninstall", {})):
+                    shutil.rmtree(h.package(host))
+                    row, = json.loads(h.manage("report", host, "--json").stdout)
+                    self.assertEqual(row["registration"], "check-doctor")
+                    self.assertIn("installation directory is gone", row["reason"])
+                    result = h.manage(verb, host)
+                    self.assertIn(b"leftover registration", result.stdout)
+                    self.assertIn(config.name.encode(), result.stdout)
+                    self.assertEqual(h.config(host), remaining)
+                self.assertFalse(h.package(host).exists())
 
     def test_three_hosts_preserve_other_entries_and_leave_codex_trust_to_user(self):
         h = IsolatedHome(self)
@@ -535,7 +534,7 @@ class InstallRoundtripTests(unittest.TestCase):
                 config = h.install(host)
                 self.assertEqual(h.install(host), config)
                 self.assertTrue((h.package(host) / "LICENSE").is_file())
-                p = h.manage("doctor", host)
+                p = h.manage("doctor", host, "--json")
                 report = json.loads(p.stdout)
                 self.assertEqual(report["synthetic"], "passed")
                 self.assertNotIn(str(h.home).encode(), p.stdout)
@@ -553,7 +552,7 @@ class InstallRoundtripTests(unittest.TestCase):
         h = IsolatedHome(self)
         h.install("codex")
         h.manage("record-probe", "codex", "--host-version", "1.2.3")
-        report = json.loads(h.manage("doctor", "codex", "--host-version", "1.2.4").stdout)
+        report = json.loads(h.manage("doctor", "codex", "--json", "--host-version", "1.2.4").stdout)
         self.assertEqual(report["last_probe_version"], "1.2.3")
         self.assertEqual(report["host_version"], "1.2.4")
         self.assertIs(report["version_drift"], True)
@@ -584,7 +583,8 @@ class InstallRoundtripTests(unittest.TestCase):
                 mock.patch.object(sys, "argv", ["install.py", "install", "--host", "codex"]), \
                 mock.patch.object(json, "loads", side_effect=RecursionError), redirect_stderr(message):
             self.assertEqual(main(), 1)
-        self.assertEqual(message.getvalue().strip(), "RecursionError")
+        self.assertIn("nested too deeply", message.getvalue())
+        self.assertNotIn("RecursionError", message.getvalue())
         self.assertEqual(path.read_bytes(), original)
         self.assertFalse(home.package("codex").exists())
 
