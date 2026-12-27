@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 416" font-size="18" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif">
+<!-- md-viz svg light -->
+  <title>백틱 검사 훅이 실행 전에 막는 명령과 통과시키는 명령의 실제 예</title>
+  <desc>Bash에서 큰따옴표 안의 백틱 명령 echo "run `npm test` first"는 1:11에서 차단되고 작은따옴표 명령은 통과합니다. PowerShell에서 파일에 쓰는 Set-Content note.md "the `build` folder"는 1:26, 1:32에서 `b가 백스페이스로 깨져 차단되고 화면에만 쓰는 Write-Host 명령은 통과합니다.</desc>
+  <rect width="640" height="416" rx="12" fill="#ffffff"/>
+
+  <!-- Card 1: Bash blocked -->
+  <rect x="16" y="16" width="608" height="88" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+  <rect x="16" y="16" width="6" height="88" rx="3" fill="#cf222e"/>
+  <text x="34" y="48" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1f2328">echo "run <tspan fill="#cf222e" font-weight="700">`npm test`</tspan> first"</text>
+  <rect x="34" y="64" width="60" height="28" rx="6" fill="#ddf4ff" stroke="#0969da" stroke-width="1"/>
+  <text x="64" y="84" text-anchor="middle" font-weight="600" fill="#1f2328">Bash</text>
+  <rect x="102" y="64" width="56" height="28" rx="6" fill="#ffebe9" stroke="#cf222e" stroke-width="1"/>
+  <text x="130" y="84" text-anchor="middle" font-weight="700" fill="#cf222e">차단</text>
+  <text x="170" y="84" fill="#59636e">1:11 · npm test를 명령으로 실행</text>
+
+  <!-- Card 2: Bash allowed -->
+  <rect x="16" y="116" width="608" height="88" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+  <rect x="16" y="116" width="6" height="88" rx="3" fill="#1a7f37"/>
+  <text x="34" y="148" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1f2328">echo 'run `npm test` first'</text>
+  <rect x="34" y="164" width="60" height="28" rx="6" fill="#ddf4ff" stroke="#0969da" stroke-width="1"/>
+  <text x="64" y="184" text-anchor="middle" font-weight="600" fill="#1f2328">Bash</text>
+  <rect x="102" y="164" width="56" height="28" rx="6" fill="#dafbe1" stroke="#1a7f37" stroke-width="1"/>
+  <text x="130" y="184" text-anchor="middle" font-weight="700" fill="#1a7f37">통과</text>
+  <text x="170" y="184" fill="#59636e">작은따옴표 안 백틱은 글자로 유지</text>
+
+  <!-- Card 3: PowerShell blocked -->
+  <rect x="16" y="216" width="608" height="88" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+  <rect x="16" y="216" width="6" height="88" rx="3" fill="#cf222e"/>
+  <text x="34" y="248" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1f2328">Set-Content note.md "the <tspan fill="#cf222e" font-weight="700">`build`</tspan> folder"</text>
+  <rect x="34" y="264" width="60" height="28" rx="6" fill="#fff1e5" stroke="#f47230" stroke-width="1"/>
+  <text x="64" y="284" text-anchor="middle" font-weight="600" fill="#1f2328">PS</text>
+  <rect x="102" y="264" width="56" height="28" rx="6" fill="#ffebe9" stroke="#cf222e" stroke-width="1"/>
+  <text x="130" y="284" text-anchor="middle" font-weight="700" fill="#cf222e">차단</text>
+  <text x="170" y="284" fill="#59636e">1:26, 1:32 · `b가 백스페이스로 깨져 저장</text>
+
+  <!-- Card 4: PowerShell allowed -->
+  <rect x="16" y="316" width="608" height="88" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+  <rect x="16" y="316" width="6" height="88" rx="3" fill="#1a7f37"/>
+  <text x="34" y="348" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1f2328">Write-Host "the `build` folder"</text>
+  <rect x="34" y="364" width="60" height="28" rx="6" fill="#fff1e5" stroke="#f47230" stroke-width="1"/>
+  <text x="64" y="384" text-anchor="middle" font-weight="600" fill="#1f2328">PS</text>
+  <rect x="102" y="364" width="56" height="28" rx="6" fill="#dafbe1" stroke="#1a7f37" stroke-width="1"/>
+  <text x="130" y="384" text-anchor="middle" font-weight="700" fill="#1a7f37">통과</text>
+  <text x="170" y="384" fill="#59636e">화면 출력만 · gh·git·파일로 안 나감</text>
+</svg>
